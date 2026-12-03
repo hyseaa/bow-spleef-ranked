@@ -2,8 +2,11 @@ package net.bowspleef.ranked.controller;
 
 import net.bowspleef.ranked.dto.RankedSeasonRequest;
 import net.bowspleef.ranked.dto.RankedSeasonResponse;
+import net.bowspleef.ranked.dto.SeasonExport;
+import net.bowspleef.ranked.exception.RankedSeasonNotFoundException;
 import net.bowspleef.ranked.model.RatingAlgorithm;
 import net.bowspleef.ranked.service.RankedSeasonService;
+import net.bowspleef.ranked.service.SeasonExportService;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +16,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -20,6 +24,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -44,6 +50,9 @@ class RankedSeasonControllerTest {
 
     @MockBean
     private RankedSeasonService rankedSeasonService;
+
+    @MockBean
+    private SeasonExportService seasonExportService;
 
     @Test
     void list_exposesRatingAlgorithm_REQ_001_10() throws Exception {
@@ -82,5 +91,27 @@ class RankedSeasonControllerTest {
         mockMvc.perform(post("/api/v1/ranked-seasons/1/deactivate"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ratingAlgorithm").value("CLASSIC_ELO"));
+    }
+
+    @Test
+    void export_isACsvAttachmentWithItsMatchCount_REQ_054_01() throws Exception {
+        byte[] csv = "match_id,played_at\r\n1,é\r\n".getBytes(StandardCharsets.UTF_8);
+        when(seasonExportService.export(3L)).thenReturn(new SeasonExport("season-3-season-3-matches.csv", 1, csv));
+
+        mockMvc.perform(get("/api/v1/ranked-seasons/3/matches/export"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "text/csv;charset=UTF-8"))
+                .andExpect(header().string("Content-Disposition",
+                        "attachment; filename=\"season-3-season-3-matches.csv\""))
+                .andExpect(header().string("Export-Match-Count", "1"))
+                .andExpect(content().bytes(csv));
+    }
+
+    @Test
+    void export_unknownSeasonIs404_REQ_054_08() throws Exception {
+        when(seasonExportService.export(9L)).thenThrow(new RankedSeasonNotFoundException(9L));
+
+        mockMvc.perform(get("/api/v1/ranked-seasons/9/matches/export"))
+                .andExpect(status().isNotFound());
     }
 }

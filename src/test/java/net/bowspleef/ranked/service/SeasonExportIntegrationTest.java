@@ -2,6 +2,7 @@ package net.bowspleef.ranked.service;
 
 import net.bowspleef.ranked.AbstractIntegrationTest;
 import net.bowspleef.ranked.dto.CreateMatchRequest;
+import net.bowspleef.ranked.dto.SeasonExportResponse;
 import net.bowspleef.ranked.dto.TeamRequest;
 import net.bowspleef.ranked.mapper.GameTypeMapper;
 import net.bowspleef.ranked.mapper.RankedSeasonMapper;
@@ -13,7 +14,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -22,7 +22,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Spec 054 against a real database: the lines of a season's export. */
+/** Spec 054 against a real database: what a season's export holds. */
 class SeasonExportIntegrationTest extends AbstractIntegrationTest {
 
     /** Not under test, and it would call Mojang for every player. */
@@ -41,7 +41,7 @@ class SeasonExportIntegrationTest extends AbstractIntegrationTest {
     private JdbcTemplate jdbc;
 
     @Test
-    void onlyTheSeasonsMatchesOneLinePerPlayer_REQ_054_02() {
+    void onlyTheSeasonsMatches_REQ_054_02() {
         String duels = gameType(true, 1);
         String teams = gameType(true, 2);
         String classic = gameType(false, 1);
@@ -52,53 +52,62 @@ class SeasonExportIntegrationTest extends AbstractIntegrationTest {
         UUID c = UUID.randomUUID();
         UUID d = UUID.randomUUID();
 
-        createMatch(duels, null, new TeamRequest(1, List.of(a)), new TeamRequest(0, List.of(b)));
-        createMatch(duels, null, new TeamRequest(0, List.of(a)), new TeamRequest(1, List.of(b)));
-        createMatch(teams, null, new TeamRequest(2, List.of(a, b)), new TeamRequest(1, List.of(c, d)));
+        Long d1 = createMatch(duels, null, new TeamRequest(1, List.of(a)), new TeamRequest(0, List.of(b)));
+        Long d2 = createMatch(duels, null, new TeamRequest(0, List.of(a)), new TeamRequest(1, List.of(b)));
+        Long t1 = createMatch(teams, null, new TeamRequest(2, List.of(a, b)), new TeamRequest(1, List.of(c, d)));
         createMatch(classic, null, new TeamRequest(1, List.of(a)), new TeamRequest(0, List.of(c)));
 
-        assertThat(lines(duelSeason)).hasSize(1 + 4);
-        assertThat(lines(teamSeason)).hasSize(1 + 4);
-        assertThat(seasonExportService.export(duelSeason).matchCount()).isEqualTo(2);
-        assertThat(seasonExportService.export(teamSeason).matchCount()).isEqualTo(1);
+        assertThat(export(duelSeason).matches()).extracting(SeasonExportResponse.Match::id).containsExactly(d1, d2);
+        List<SeasonExportResponse.Match> teamMatches = export(teamSeason).matches();
+        assertThat(teamMatches).extracting(SeasonExportResponse.Match::id).containsExactly(t1);
+        assertThat(teamMatches.get(0).teams().get(0).players()).extracting(SeasonExportResponse.Player::uuid)
+                .containsExactlyElementsOf(sorted(a, b));
+        assertThat(teamMatches.get(0).teams().get(1).players()).extracting(SeasonExportResponse.Player::uuid)
+                .containsExactlyElementsOf(sorted(c, d));
     }
 
     @Test
-    void aLineCarriesTheMatchTheEloAndTheStats_REQ_054_03() {
+    void aMatchCarriesItsTeamsTheEloAndTheStats_REQ_054_03() {
         String duels = gameType(true, 1);
         Long season = newSeason(duels);
-        UUID a = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
-        UUID b = UUID.fromString("00000000-0000-0000-0000-0000000000b2");
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
 
-        Long id = createMatch(duels, Map.of(a, Map.of("playtime_milliseconds", 61000, "arrows_shot", 34,
-                        "repulsors_used", 2, "tripleshot_used", 1, "double_jumps_used", 9)),
-                new TeamRequest(3, List.of(a)), new TeamRequest(1, List.of(b)));
-        jdbc.update("UPDATE player SET username = 'Ali, \"the\" ace' WHERE uuid = ?", a);
-        jdbc.update("UPDATE match SET played_at = '2026-11-20T20:05:03Z' WHERE id = ?", id);
+        Long id = createMatch(duels, Map.of(a, Map.of("arrows_shot", 34, "double_jumps_used", 9)),
+                new TeamRequest(1, List.of(b)), new TeamRequest(3, List.of(a)));
+        jdbc.update("UPDATE player SET username = 'Alice' WHERE uuid = ?", a);
         Map<String, Object> eloA = jdbc.queryForMap(
                 "SELECT elo_before, elo_after, elo_change FROM elo_history WHERE match_id = ? AND player_uuid = ?", id, a);
 
-        List<String> lines = lines(season);
+        SeasonExportResponse.Match match = export(season).matches().get(0);
 
-        assertThat(lines.get(1)).isEqualTo(id + ",2026-11-20T20:05:03Z,discord_bot,1," + a
-                + ",\"Ali, \"\"the\"\" ace\",3,1,WON," + eloA.get("elo_before") + "," + eloA.get("elo_after") + ","
-                + eloA.get("elo_change") + ",61000,34,2,1,9");
-        assertThat(lines.get(2)).startsWith(id + ",2026-11-20T20:05:03Z,discord_bot,2," + b + ",,1,3,LOST,");
+        assertThat(match.id()).isEqualTo(id);
+        assertThat(match.playedAt()).isNotNull();
+        assertThat(match.teams()).extracting(SeasonExportResponse.Team::score).containsExactly(1, 3);
+        SeasonExportResponse.Player alice = match.teams().get(1).players().get(0);
+        assertThat(alice.uuid()).isEqualTo(a);
+        assertThat(alice.name()).isEqualTo("Alice");
+        assertThat(alice.info()).isEqualTo(new SeasonExportResponse.Info((Integer) eloA.get("elo_before"),
+                (Integer) eloA.get("elo_after"), (Integer) eloA.get("elo_change"),
+                Map.of("arrows_shot", 34, "double_jumps_used", 9)));
     }
 
     @Test
-    void absentStatsAreEmptyFields_REQ_054_04() {
+    void absentValuesAreNull_REQ_054_04() {
         String duels = gameType(true, 1);
         Long season = newSeason(duels);
+        UUID b = UUID.randomUUID();
 
-        createMatch(duels, null, new TeamRequest(1, List.of(UUID.randomUUID())),
-                new TeamRequest(0, List.of(UUID.randomUUID())));
+        createMatch(duels, null, new TeamRequest(1, List.of(UUID.randomUUID())), new TeamRequest(0, List.of(b)));
 
-        assertThat(lines(season).get(1)).endsWith(",,,,,");
+        SeasonExportResponse.Player player = export(season).matches().get(0).teams().get(1).players().get(0);
+        assertThat(player.uuid()).isEqualTo(b);
+        assertThat(player.name()).isNull();
+        assertThat(player.info().stats()).isNull();
     }
 
     @Test
-    void linesFollowTheTimePlayed_REQ_054_06() {
+    void matchesFollowTheTimePlayed_REQ_054_06() {
         String duels = gameType(true, 1);
         Long season = newSeason(duels);
         UUID a = UUID.randomUUID();
@@ -107,18 +116,15 @@ class SeasonExportIntegrationTest extends AbstractIntegrationTest {
         Long second = createMatch(duels, null, new TeamRequest(1, List.of(b)), new TeamRequest(0, List.of(a)));
         jdbc.update("UPDATE match SET played_at = NOW() + INTERVAL '1 hour' WHERE id = ?", first);
 
-        List<String> lines = lines(season);
-
-        assertThat(lines.get(1)).startsWith(second + ",");
-        assertThat(lines.get(2)).startsWith(second + ",");
-        assertThat(lines.get(3)).startsWith(first + ",");
+        assertThat(export(season).matches()).extracting(SeasonExportResponse.Match::id).containsExactly(second, first);
     }
 
     @Test
-    void aSeasonWithNoMatchIsTheHeader_REQ_054_07() {
-        Long season = newSeason(gameType(true, 1));
+    void aSeasonWithNoMatchIsEmpty_REQ_054_07() {
+        SeasonExportResponse body = export(newSeason(gameType(true, 1)));
 
-        assertThat(lines(season)).containsExactly(String.join(",", SeasonMatchesCsv.HEADER));
+        assertThat(body.matches()).isEmpty();
+        assertThat(body.elos()).isEmpty();
     }
 
     @Test
@@ -127,19 +133,45 @@ class SeasonExportIntegrationTest extends AbstractIntegrationTest {
         Long season = newSeason(duels);
         createMatch(duels, null, new TeamRequest(1, List.of(UUID.randomUUID())),
                 new TeamRequest(0, List.of(UUID.randomUUID())));
-        List<String> active = lines(season);
+        SeasonExportResponse active = export(season);
 
         rankedSeasonMapper.deactivate(season);
 
-        assertThat(active).hasSize(3);
-        assertThat(lines(season)).isEqualTo(active);
+        assertThat(active.matches()).hasSize(1);
+        assertThat(export(season)).isEqualTo(active);
+    }
+
+    @Test
+    void theElosOfEveryPlayerRated_highestFirst_REQ_054_13() {
+        String duels = gameType(true, 1);
+        Long season = newSeason(duels);
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        UUID c = UUID.randomUUID();
+        createMatch(duels, null, new TeamRequest(1, List.of(a)), new TeamRequest(0, List.of(b)));
+        createMatch(duels, null, new TeamRequest(1, List.of(a)), new TeamRequest(0, List.of(c)));
+
+        List<SeasonExportResponse.Elo> elos = export(season).elos();
+
+        List<Map<String, Object>> expected = jdbc.queryForList("SELECT player_uuid, elo FROM player_season_elo "
+                + "WHERE ranked_season_id = ? ORDER BY elo DESC, player_uuid", season);
+        assertThat(elos).hasSize(3);
+        assertThat(elos.get(0).uuid()).isEqualTo(a);
+        assertThat(elos).extracting(SeasonExportResponse.Elo::uuid)
+                .containsExactlyElementsOf(expected.stream().map(r -> (UUID) r.get("player_uuid")).toList());
+        assertThat(elos).extracting(SeasonExportResponse.Elo::elo)
+                .containsExactlyElementsOf(expected.stream().map(r -> (Integer) r.get("elo")).toList());
     }
 
     // --- helpers ------------------------------------------------------------------------------------------------
 
-    private List<String> lines(Long seasonId) {
-        String csv = new String(seasonExportService.export(seasonId).csv(), StandardCharsets.UTF_8);
-        return Arrays.asList(csv.split("\r\n"));
+    private SeasonExportResponse export(Long seasonId) {
+        return seasonExportService.export(seasonId).body();
+    }
+
+    private static List<UUID> sorted(UUID... uuids) {
+        // PostgreSQL orders UUIDs by their bytes, i.e. their text; Java's compareTo is signed
+        return Arrays.stream(uuids).sorted(java.util.Comparator.comparing(UUID::toString)).toList();
     }
 
     private Long createMatch(String gameType, Map<UUID, Map<String, Object>> stats, TeamRequest... teams) {

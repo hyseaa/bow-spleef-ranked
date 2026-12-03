@@ -3,6 +3,7 @@ package net.bowspleef.ranked.controller;
 import net.bowspleef.ranked.dto.RankedSeasonRequest;
 import net.bowspleef.ranked.dto.RankedSeasonResponse;
 import net.bowspleef.ranked.dto.SeasonExport;
+import net.bowspleef.ranked.dto.SeasonExportResponse;
 import net.bowspleef.ranked.exception.RankedSeasonNotFoundException;
 import net.bowspleef.ranked.model.RatingAlgorithm;
 import net.bowspleef.ranked.service.RankedSeasonService;
@@ -16,15 +17,15 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -94,17 +95,31 @@ class RankedSeasonControllerTest {
     }
 
     @Test
-    void export_isACsvAttachmentWithItsMatchCount_REQ_054_01() throws Exception {
-        byte[] csv = "match_id,played_at\r\n1,é\r\n".getBytes(StandardCharsets.UTF_8);
-        when(seasonExportService.export(3L)).thenReturn(new SeasonExport("season-3-season-3-matches.csv", 1, csv));
+    void export_isAJsonAttachment_REQ_054_01_REQ_054_03() throws Exception {
+        UUID alice = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+        SeasonExportResponse body = new SeasonExportResponse(
+                List.of(new SeasonExportResponse.Match(1714L, OffsetDateTime.parse("2026-11-15T16:09:11Z"), List.of(
+                        new SeasonExportResponse.Team(1, List.of(new SeasonExportResponse.Player(alice, "Alice",
+                                new SeasonExportResponse.Info(1000, 1034, 34, Map.of("arrows_shot", 247)))))))),
+                List.of(new SeasonExportResponse.Elo(alice, "Alice", 1034)));
+        when(seasonExportService.export(3L)).thenReturn(new SeasonExport("season-3-season-3.json", body));
 
         mockMvc.perform(get("/api/v1/ranked-seasons/3/matches/export"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Type", "text/csv;charset=UTF-8"))
-                .andExpect(header().string("Content-Disposition",
-                        "attachment; filename=\"season-3-season-3-matches.csv\""))
-                .andExpect(header().string("Export-Match-Count", "1"))
-                .andExpect(content().bytes(csv));
+                .andExpect(header().string("Content-Type", "application/json"))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"season-3-season-3.json\""))
+                .andExpect(jsonPath("$.matches[0].id").value(1714))
+                .andExpect(jsonPath("$.matches[0].playedAt").value("2026-11-15T16:09:11Z"))
+                .andExpect(jsonPath("$.matches[0].teams[0].score").value(1))
+                .andExpect(jsonPath("$.matches[0].teams[0].players[0].uuid").value(alice.toString()))
+                .andExpect(jsonPath("$.matches[0].teams[0].players[0].name").value("Alice"))
+                .andExpect(jsonPath("$.matches[0].teams[0].players[0].info.eloBefore").value(1000))
+                .andExpect(jsonPath("$.matches[0].teams[0].players[0].info.eloAfter").value(1034))
+                .andExpect(jsonPath("$.matches[0].teams[0].players[0].info.eloChange").value(34))
+                .andExpect(jsonPath("$.matches[0].teams[0].players[0].info.stats.arrows_shot").value(247))
+                .andExpect(jsonPath("$.elos[0].uuid").value(alice.toString()))
+                .andExpect(jsonPath("$.elos[0].name").value("Alice"))
+                .andExpect(jsonPath("$.elos[0].elo").value(1034));
     }
 
     @Test

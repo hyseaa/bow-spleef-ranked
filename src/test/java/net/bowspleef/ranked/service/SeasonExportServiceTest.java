@@ -1,19 +1,23 @@
 package net.bowspleef.ranked.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import net.bowspleef.ranked.dto.SeasonEloExportRow;
 import net.bowspleef.ranked.dto.SeasonExport;
+import net.bowspleef.ranked.dto.SeasonExportResponse;
 import net.bowspleef.ranked.dto.SeasonMatchExportRow;
 import net.bowspleef.ranked.exception.RankedSeasonNotFoundException;
 import net.bowspleef.ranked.mapper.RankedSeasonMapper;
 import net.bowspleef.ranked.mapper.SeasonExportMapper;
 import net.bowspleef.ranked.model.RankedSeason;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,12 +29,20 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class SeasonExportServiceTest {
 
+    private static final UUID A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+    private static final UUID B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
+    private static final OffsetDateTime T = OffsetDateTime.parse("2026-11-20T20:00:00Z");
+
     @Mock
     private RankedSeasonMapper rankedSeasonMapper;
     @Mock
     private SeasonExportMapper seasonExportMapper;
-    @InjectMocks
     private SeasonExportService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new SeasonExportService(rankedSeasonMapper, seasonExportMapper, new ObjectMapper());
+    }
 
     @Test
     void anUnknownSeasonIsNotFound_REQ_054_08() {
@@ -41,24 +53,52 @@ class SeasonExportServiceTest {
     }
 
     @Test
-    void theExportCountsDistinctMatchesAndNamesItsFile_REQ_054_01() {
-        RankedSeason season = new RankedSeason();
-        season.setId(3L);
-        season.setName("Season 3");
-        when(rankedSeasonMapper.findById(3L)).thenReturn(Optional.of(season));
-        when(seasonExportMapper.findSeasonMatchRows(3L)).thenReturn(List.of(row(1L), row(1L), row(2L), row(2L)));
+    void theFileNameHoldsTheSeasonsIdAndName_REQ_054_01() {
+        assertThat(SeasonExportService.fileName(3, "Season 3")).isEqualTo("season-3-season-3.json");
+        assertThat(SeasonExportService.fileName(5, "  2v2 — Été!! ")).isEqualTo("season-5-2v2-t.json");
+        assertThat(SeasonExportService.fileName(6, "———")).isEqualTo("season-6.json");
+        assertThat(SeasonExportService.fileName(7, null)).isEqualTo("season-7.json");
+    }
+
+    @Test
+    void rowsAreGroupedIntoMatchesTeamsAndPlayersInOrder_REQ_054_03_REQ_054_06() {
+        season(3L, "Season 3");
+        when(seasonExportMapper.findSeasonMatchRows(3L)).thenReturn(List.of(
+                new SeasonMatchExportRow(1L, T, 10L, 3, A, "Alice", 1000, 1020, 20, "{\"arrows_shot\": 34}"),
+                new SeasonMatchExportRow(1L, T, 11L, 1, B, null, 1000, 985, -15, null),
+                new SeasonMatchExportRow(2L, T, 20L, 0, B, null, null, null, null, "not json")));
+        when(seasonExportMapper.findSeasonElos(3L)).thenReturn(List.of(new SeasonEloExportRow(A, "Alice", 1020)));
 
         SeasonExport export = service.export(3L);
 
-        assertThat(export.fileName()).isEqualTo("season-3-season-3-matches.csv");
-        assertThat(export.matchCount()).isEqualTo(2);
-        assertThat(new String(export.csv(), StandardCharsets.UTF_8).split("\r\n")).hasSize(5);
+        assertThat(export.fileName()).isEqualTo("season-3-season-3.json");
+        List<SeasonExportResponse.Match> matches = export.body().matches();
+        assertThat(matches).extracting(SeasonExportResponse.Match::id).containsExactly(1L, 2L);
+        assertThat(matches.get(0).teams()).extracting(SeasonExportResponse.Team::score).containsExactly(3, 1);
+        SeasonExportResponse.Player alice = matches.get(0).teams().get(0).players().get(0);
+        assertThat(alice).isEqualTo(new SeasonExportResponse.Player(A, "Alice",
+                new SeasonExportResponse.Info(1000, 1020, 20, Map.of("arrows_shot", 34))));
+        assertThat(matches.get(0).teams().get(1).players().get(0).info().stats()).isNull();
+        assertThat(matches.get(1).teams().get(0).players().get(0).info().stats()).isNull();
+        assertThat(export.body().elos()).containsExactly(new SeasonExportResponse.Elo(A, "Alice", 1020));
     }
 
-    private static SeasonMatchExportRow row(long matchId) {
-        SeasonMatchExportRow row = new SeasonMatchExportRow();
-        row.setMatchId(matchId);
-        row.setPlayerUuid(UUID.randomUUID());
-        return row;
+    @Test
+    void noMatchIsEmptyLists_REQ_054_07() {
+        season(4L, "S");
+        when(seasonExportMapper.findSeasonMatchRows(4L)).thenReturn(List.of());
+        when(seasonExportMapper.findSeasonElos(4L)).thenReturn(List.of());
+
+        SeasonExportResponse body = service.export(4L).body();
+
+        assertThat(body.matches()).isEmpty();
+        assertThat(body.elos()).isEmpty();
+    }
+
+    private void season(long id, String name) {
+        RankedSeason season = new RankedSeason();
+        season.setId(id);
+        season.setName(name);
+        when(rankedSeasonMapper.findById(id)).thenReturn(Optional.of(season));
     }
 }

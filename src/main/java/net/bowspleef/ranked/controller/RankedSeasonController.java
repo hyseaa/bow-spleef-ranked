@@ -3,6 +3,7 @@ package net.bowspleef.ranked.controller;
 import net.bowspleef.ranked.dto.RankedSeasonRequest;
 import net.bowspleef.ranked.dto.RankedSeasonResponse;
 import net.bowspleef.ranked.dto.SeasonExport;
+import net.bowspleef.ranked.dto.SeasonExportResponse;
 import net.bowspleef.ranked.service.RankedSeasonService;
 import net.bowspleef.ranked.service.SeasonExportService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,7 +25,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Slf4j
@@ -34,9 +34,6 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Ranked Seasons", description = "Ranked season management")
 public class RankedSeasonController {
-
-    /** The number of matches in a season's export (spec 054), so a client need not parse the CSV to count them. */
-    static final String MATCH_COUNT_HEADER = "Export-Match-Count";
 
     private final RankedSeasonService rankedSeasonService;
     private final SeasonExportService seasonExportService;
@@ -78,20 +75,20 @@ public class RankedSeasonController {
         return response;
     }
 
-    @GetMapping(value = "/{id}/matches/export", produces = "text/csv")
-    @Operation(summary = "Export the matches of a season as CSV",
-            description = "One line per player per match of the season (spec 054), as an attachment; the header "
-                    + "`Export-Match-Count` gives the number of matches. `404` for an unknown season.")
-    public ResponseEntity<byte[]> exportSeasonMatches(@PathVariable Long id) {
+    @GetMapping(value = "/{id}/matches/export", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Export a season",
+            description = "Its matches with their teams and players (each with the Elo of the match and the stats "
+                    + "sent for them) and the Elo of every player rated in it (spec 054), as an attachment. `404` for "
+                    + "an unknown season.")
+    public ResponseEntity<SeasonExportResponse> exportSeasonMatches(@PathVariable Long id) {
         log.info("Call to API: GET /api/v1/ranked-seasons/{}/matches/export with parameters: id={}", id, id);
         SeasonExport export = seasonExportService.export(id);
-        log.info("Call to API: GET /api/v1/ranked-seasons/{}/matches/export completed: matches={}, bytes={}",
-                id, export.matchCount(), export.csv().length);
+        log.info("Call to API: GET /api/v1/ranked-seasons/{}/matches/export completed: matches={}",
+                id, export.body().matches().size());
         return ResponseEntity.ok()
-                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(export.fileName()).build().toString())
-                .header(MATCH_COUNT_HEADER, String.valueOf(export.matchCount()))
-                .body(export.csv());
+                .body(export.body());
     }
 }

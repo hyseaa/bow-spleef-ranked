@@ -1,6 +1,12 @@
 package net.bowspleef.ranked.controller;
 
+import net.bowspleef.ranked.dto.HeadToHeadMatchResponse;
+import net.bowspleef.ranked.dto.HeadToHeadResponse;
+import net.bowspleef.ranked.dto.HeadToHeadSummaryResponse;
 import net.bowspleef.ranked.dto.LeaderboardEntryResponse;
+import net.bowspleef.ranked.dto.PlayerSearchResponse;
+import net.bowspleef.ranked.dto.PlayerSummaryResponse;
+import net.bowspleef.ranked.exception.RankedSeasonNotFoundException;
 import net.bowspleef.ranked.dto.PageResponse;
 import net.bowspleef.ranked.dto.PlayerResponse;
 import net.bowspleef.ranked.exception.PlayerNotFoundException;
@@ -13,6 +19,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -101,5 +108,77 @@ class PlayerControllerTest {
                 .andExpect(jsonPath("$.gameTypes[0].losses").value(2))
                 .andExpect(jsonPath("$.gameTypes[0].draws").value(1))
                 .andExpect(jsonPath("$.ranked").isArray());
+    }
+
+    @Test
+    void search_givesThePlayersFound_REQ_059_11() throws Exception {
+        UUID uuid = UUID.randomUUID();
+        when(playerService.searchPlayers("tom", 25)).thenReturn(List.of(new PlayerSearchResponse(uuid, "Tomzy", "42")));
+
+        mockMvc.perform(get("/api/v1/players/search").param("name", "tom"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].uuid").value(uuid.toString()))
+                .andExpect(jsonPath("$[0].username").value("Tomzy"))
+                .andExpect(jsonPath("$[0].discordId").value("42"));
+    }
+
+    @Test
+    void search_refusesAnEmptyOrLongNameAndASizeAbove25_REQ_059_11() throws Exception {
+        mockMvc.perform(get("/api/v1/players/search").param("name", ""))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/players/search").param("name", "a".repeat(17)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/players/search").param("name", "tom").param("size", "26"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void byName_foundOrNot_REQ_059_11() throws Exception {
+        UUID uuid = UUID.randomUUID();
+        when(playerService.getPlayerByName("tomzy")).thenReturn(new PlayerResponse(uuid, "Tomzy"));
+        when(playerService.getPlayerByName("nobody")).thenThrow(PlayerNotFoundException.byName("nobody"));
+
+        mockMvc.perform(get("/api/v1/players/by-name/tomzy"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.uuid").value(uuid.toString()));
+        mockMvc.perform(get("/api/v1/players/by-name/nobody"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PLAYER_NOT_FOUND"));
+    }
+
+    @Test
+    void headToHead_givesThePageAndTheSummary_REQ_059_12() throws Exception {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        HeadToHeadResponse h2h = new HeadToHeadResponse(new PlayerSummaryResponse(a, "Alice"), new PlayerSummaryResponse(b, "Bob"),
+                3L, "Season 3", new HeadToHeadSummaryResponse(1, 0, 0, 3, 1),
+                List.of(new HeadToHeadMatchResponse(7L, OffsetDateTime.now(), 3, 1, 12, -12, true)), 0, 10, 1, 1);
+        when(playerService.getHeadToHead(a, b, 3L, 0, 10)).thenReturn(h2h);
+
+        mockMvc.perform(get("/api/v1/players/" + a + "/head-to-head/" + b).param("seasonId", "3").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.opponent.username").value("Bob"))
+                .andExpect(jsonPath("$.seasonName").value("Season 3"))
+                .andExpect(jsonPath("$.summary.gamesWon").value(3))
+                .andExpect(jsonPath("$.content[0].opponentScore").value(1))
+                .andExpect(jsonPath("$.content[0].opponentEloChange").value(-12))
+                .andExpect(jsonPath("$.content[0].hasReplay").value(true))
+                .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @Test
+    void headToHead_unknownPlayerOrSeason_REQ_059_12() throws Exception {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        when(playerService.getHeadToHead(a, b, 1L, 0, 20)).thenThrow(new PlayerNotFoundException(b));
+        when(playerService.getHeadToHead(a, b, 2L, 0, 20)).thenThrow(new RankedSeasonNotFoundException(2L));
+
+        mockMvc.perform(get("/api/v1/players/" + a + "/head-to-head/" + b).param("seasonId", "1"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PLAYER_NOT_FOUND"));
+        mockMvc.perform(get("/api/v1/players/" + a + "/head-to-head/" + b).param("seasonId", "2"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/players/" + a + "/head-to-head/" + b))
+                .andExpect(status().isBadRequest());
     }
 }

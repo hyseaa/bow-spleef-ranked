@@ -1,6 +1,8 @@
 package net.bowspleef.ranked.controller;
 
+import net.bowspleef.ranked.dto.HeadToHeadResponse;
 import net.bowspleef.ranked.dto.MatchHistoryResponse;
+import net.bowspleef.ranked.dto.PlayerSearchResponse;
 import net.bowspleef.ranked.dto.LeaderboardEntryResponse;
 import net.bowspleef.ranked.dto.PageResponse;
 import net.bowspleef.ranked.dto.PlayerResponse;
@@ -13,6 +15,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 @Slf4j
@@ -59,6 +63,26 @@ public class PlayerController {
         log.info("Call to API: GET /api/v1/players/by-discord/{} with parameters: discordId={}", discordId, discordId);
         PlayerResponse response = playerService.getPlayerByDiscordId(discordId);
         log.info("Call to API: GET /api/v1/players/by-discord/{} completed", discordId);
+        return response;
+    }
+
+    @GetMapping("/search")
+    @Operation(summary = "Players whose cached name contains the text, ignoring case, those that start with it first (spec 059)")
+    public List<PlayerSearchResponse> searchPlayers(
+            @RequestParam @NotNull @Size(min = 1, max = 16) String name,
+            @RequestParam(defaultValue = "25") @Min(1) @Max(25) int size) {
+        log.info("Call to API: GET /api/v1/players/search with parameters: name={}, size={}", name, size);
+        List<PlayerSearchResponse> response = playerService.searchPlayers(name, size);
+        log.info("Call to API: GET /api/v1/players/search completed: {} player(s)", response.size());
+        return response;
+    }
+
+    @GetMapping("/by-name/{name}")
+    @Operation(summary = "Get a player by its cached name, ignoring case (spec 059)")
+    public PlayerResponse getPlayerByName(@PathVariable String name) {
+        log.info("Call to API: GET /api/v1/players/by-name/{} with parameters: name={}", name, name);
+        PlayerResponse response = playerService.getPlayerByName(name);
+        log.info("Call to API: GET /api/v1/players/by-name/{} completed", name);
         return response;
     }
 
@@ -114,6 +138,20 @@ public class PlayerController {
         log.info("Call to API: GET /api/v1/players/{}/elo-history with parameters: uuid={}, seasonId={}, page={}, size={}", uuid, uuid, seasonId, page, size);
         PageResponse<MatchHistoryResponse> response = playerService.getEloHistory(uuid, seasonId, page, size);
         log.info("Call to API: GET /api/v1/players/{}/elo-history completed", uuid);
+        return response;
+    }
+
+    @GetMapping("/{uuid}/head-to-head/{opponentUuid}")
+    @Operation(summary = "The ranked matches of a season between two players on opposite teams, and their summary (spec 059)")
+    public HeadToHeadResponse getHeadToHead(
+            @PathVariable UUID uuid,
+            @PathVariable UUID opponentUuid,
+            @RequestParam @NotNull Long seasonId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        log.info("Call to API: GET /api/v1/players/{}/head-to-head/{} with parameters: seasonId={}, page={}, size={}", uuid, opponentUuid, seasonId, page, size);
+        HeadToHeadResponse response = playerService.getHeadToHead(uuid, opponentUuid, seasonId, page, size);
+        log.info("Call to API: GET /api/v1/players/{}/head-to-head/{} completed", uuid, opponentUuid);
         return response;
     }
 }

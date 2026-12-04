@@ -1,6 +1,11 @@
 package net.bowspleef.ranked.service;
 
+import net.bowspleef.ranked.dto.HeadToHeadMatchResponse;
+import net.bowspleef.ranked.dto.HeadToHeadResponse;
+import net.bowspleef.ranked.dto.HeadToHeadSummaryResponse;
+import net.bowspleef.ranked.dto.HeadToHeadSummaryRow;
 import net.bowspleef.ranked.dto.LeaderboardEntryResponse;
+import net.bowspleef.ranked.dto.PlayerSearchResponse;
 import net.bowspleef.ranked.dto.MatchHistoryResponse;
 import net.bowspleef.ranked.dto.MatchHistoryRow;
 import net.bowspleef.ranked.dto.OpponentRow;
@@ -16,11 +21,13 @@ import net.bowspleef.ranked.exception.PlayerNotFoundException;
 import net.bowspleef.ranked.exception.PlayerSeasonEloNotFoundException;
 import net.bowspleef.ranked.exception.RankedSeasonNotFoundException;
 import net.bowspleef.ranked.mapper.EloMapper;
+import net.bowspleef.ranked.mapper.HeadToHeadMapper;
 import net.bowspleef.ranked.mapper.LeaderboardMapper;
 import net.bowspleef.ranked.mapper.PlayerMapper;
 import net.bowspleef.ranked.mapper.PlayerStatsMapper;
 import net.bowspleef.ranked.mapper.RankedSeasonMapper;
 import net.bowspleef.ranked.model.Player;
+import net.bowspleef.ranked.model.RankedSeason;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -42,6 +49,7 @@ public class PlayerService {
     private final PlayerStatsMapper playerStatsMapper;
     private final RankedSeasonMapper rankedSeasonMapper;
     private final UsernameCache usernameCache;
+    private final HeadToHeadMapper headToHeadMapper;
 
     @Transactional
     public PlayerResponse upsertPlayer(UUID uuid) {
@@ -173,5 +181,60 @@ public class PlayerService {
                 .toList();
         log.debug("Match history fetched: uuid={}, seasonId={}, total={}, returned={}", uuid, rankedSeasonId, total, content.size());
         return PageResponse.of(content, page, size, total);
+    }
+
+    /** Spec 059: the players whose cached name contains {@code text}, ignoring case, the prefix matches first. */
+    @Transactional(readOnly = true)
+    public List<PlayerSearchResponse> searchPlayers(String text, int size) {
+        log.debug("Searching players: text={}, size={}", text, size);
+        return playerMapper.searchByName(text, size).stream()
+                .map(p -> new PlayerSearchResponse(p.getUuid(), p.getUsername(), p.getDiscordId()))
+                .toList();
+    }
+
+    /** Spec 059: the player of that cached name, ignoring case. */
+    @Transactional(readOnly = true)
+    public PlayerResponse getPlayerByName(String name) {
+        log.debug("Fetching player by name={}", name);
+        Player player = playerMapper.findByExactName(name)
+                .orElseThrow(() -> {
+                    log.warn("Player not found for name={}", name);
+                    return PlayerNotFoundException.byName(name);
+                });
+        return new PlayerResponse(player.getUuid(), player.getUsername());
+    }
+
+    /** Spec 059: the matches of a season between two players on opposite teams, and their summary. */
+    @Transactional(readOnly = true)
+    public HeadToHeadResponse getHeadToHead(UUID player, UUID opponent, Long seasonId, int page, int size) {
+        log.debug("Fetching head-to-head: player={}, opponent={}, seasonId={}, page={}, size={}", player, opponent, seasonId, page, size);
+        for (UUID uuid : List.of(player, opponent)) {
+            playerMapper.findByUuid(uuid).orElseThrow(() -> {
+                log.warn("Player not found: uuid={}", uuid);
+                return new PlayerNotFoundException(uuid);
+            });
+        }
+        RankedSeason season = rankedSeasonMapper.findById(seasonId).orElseThrow(() -> {
+            log.warn("Ranked season not found: seasonId={}", seasonId);
+            return new RankedSeasonNotFoundException(seasonId);
+        });
+
+        long total = headToHeadMapper.countMatches(player, opponent, seasonId);
+        List<HeadToHeadMatchResponse> content = headToHeadMapper.findMatches(player, opponent, seasonId, size, page * size)
+                .stream()
+                .map(r -> new HeadToHeadMatchResponse(r.getMatchId(), r.getPlayedAt(), r.getScore(), r.getOpponentScore(),
+                        r.getEloChange(), r.getOpponentEloChange(), r.isHasReplay()))
+                .toList();
+        HeadToHeadSummaryRow s = headToHeadMapper.summary(player, opponent, seasonId);
+        HeadToHeadSummaryResponse summary = s == null
+                ? new HeadToHeadSummaryResponse(0, 0, 0, 0, 0)
+                : new HeadToHeadSummaryResponse(s.getMatchesWon(), s.getMatchesLost(), s.getMatchesDrawn(), s.getGamesWon(), s.getGamesLost());
+        PageResponse<HeadToHeadMatchResponse> pageOf = PageResponse.of(content, page, size, total);
+        log.debug("Head-to-head fetched: player={}, opponent={}, seasonId={}, total={}", player, opponent, seasonId, total);
+        return new HeadToHeadResponse(
+                new PlayerSummaryResponse(player, usernameCache.get(player)),
+                new PlayerSummaryResponse(opponent, usernameCache.get(opponent)),
+                season.getId(), season.getName(), summary,
+                pageOf.content(), pageOf.page(), pageOf.size(), pageOf.total(), pageOf.totalPages());
     }
 }

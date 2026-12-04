@@ -18,4 +18,13 @@ public class PlayerNotFoundException extends RuntimeException {
     public PlayerNotFoundException(String discordId) {
         super("Player not found for Discord ID: " + discordId);
     }
+
+    private PlayerNotFoundException(String message, boolean unused) {
+        super(message);
+    }
+
+    /** Spec 059: no player has that cached name. */
+    public static PlayerNotFoundException byName(String name) {
+        return new PlayerNotFoundException("Player not found for name: " + name, true);
+    }
 }

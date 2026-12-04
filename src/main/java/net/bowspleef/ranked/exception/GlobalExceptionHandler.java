@@ -173,6 +173,11 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, "SOURCE_ALREADY_EXISTS", ex.getMessage());
     }
 
+    @ExceptionHandler(TierListNotFoundException.class)
+    public ProblemDetail handleTierListNotFound(TierListNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, "TIER_LIST_NOT_FOUND", ex.getMessage());
+    }
+
     @ExceptionHandler(ReplayNotFoundException.class)
     public ProblemDetail handleReplayNotFound(ReplayNotFoundException ex) {
         return problem(HttpStatus.NOT_FOUND, "REPLAY_NOT_FOUND", ex.getMessage());

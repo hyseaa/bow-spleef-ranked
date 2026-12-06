@@ -89,6 +89,7 @@ jobs:
           POSTGRES_USER: ${{ vars.POSTGRES_USER }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           API_KEY: ${{ secrets.API_KEY }}
+          API_PUBLIC_BASE_URL: ${{ vars.API_PUBLIC_BASE_URL }}
           HYPIXEL_API_KEY: ${{ secrets.HYPIXEL_API_KEY }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           API_IMAGE: ${{ env.IMAGE }}:${{ steps.commit.outputs.sha }}

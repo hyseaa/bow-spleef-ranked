@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bow Spleef match stats, version 1",
+  "description": "The stats of one player in one match of a custom server, recorded before specs 061 and 062 (until 2026-12-06): counts only.",
+  "type": "object",
+  "required": [
+    "stats_version",
+    "playtime_milliseconds",
+    "arrows_shot",
+    "tripleshot_used",
+    "double_jumps_used",
+    "repulsors_used"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "stats_version": {
+      "const": 1,
+      "description": "The version of this format: 1."
+    },
+    "playtime_milliseconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Milliseconds the player played, from the start of the game (the end of the 5-second countdown) to their elimination or the end; 0 for a player who left in the countdown or a game decided in it."
+    },
+    "arrows_shot": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Arrows shot: normal shots plus 3 per triple shot."
+    },
+    "tripleshot_used": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Triple shots used (one per use)."
+    },
+    "double_jumps_used": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Double jumps used."
+    },
+    "repulsors_used": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Repulsors used."
+    }
+  }
+}

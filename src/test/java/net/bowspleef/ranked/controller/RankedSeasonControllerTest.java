@@ -98,6 +98,7 @@ class RankedSeasonControllerTest {
     void export_isAJsonAttachment_REQ_054_01_REQ_054_03() throws Exception {
         UUID alice = UUID.fromString("00000000-0000-0000-0000-00000000000a");
         SeasonExportResponse body = new SeasonExportResponse(
+                Map.of("1", "http://localhost/schemas/match-stats/1.json"),
                 List.of(new SeasonExportResponse.Match(1714L, OffsetDateTime.parse("2026-11-15T16:09:11Z"), List.of(
                         new SeasonExportResponse.Team(1, List.of(new SeasonExportResponse.Player(alice, "Alice",
                                 new SeasonExportResponse.Info(1000, 1034, 34, Map.of("arrows_shot", 247)))))))),
@@ -108,6 +109,8 @@ class RankedSeasonControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", "application/json"))
                 .andExpect(header().string("Content-Disposition", "attachment; filename=\"season-3-season-3.json\""))
+                .andExpect(jsonPath("$.formatVersion").value(1))
+                .andExpect(jsonPath("$.statsSchemas.1").value("http://localhost/schemas/match-stats/1.json"))
                 .andExpect(jsonPath("$.matches[0].id").value(1714))
                 .andExpect(jsonPath("$.matches[0].playedAt").value("2026-11-15T16:09:11Z"))
                 .andExpect(jsonPath("$.matches[0].teams[0].score").value(1))

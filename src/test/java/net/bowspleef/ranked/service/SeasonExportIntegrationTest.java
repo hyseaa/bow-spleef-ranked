@@ -120,6 +120,29 @@ class SeasonExportIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void anEmptySeasonStillGivesItsFormatAndEverySchema_REQ_067_08_REQ_067_09() {
+        SeasonExportResponse body = export(newSeason(gameType(true, 1)));
+
+        assertThat(body.formatVersion()).isEqualTo(1);
+        assertThat(body.statsSchemas()).containsExactly(
+                Map.entry("1", "http://localhost/schemas/match-stats/1.json"),
+                Map.entry("2", "http://localhost/schemas/match-stats/2.json"),
+                Map.entry("3", "http://localhost/schemas/match-stats/3.json"));
+    }
+
+    @Test
+    void theStatsSentWithTheirVersionAreExportedAsSent_REQ_067_10() {
+        String duels = gameType(true, 1);
+        Long season = newSeason(duels);
+        UUID a = UUID.randomUUID();
+        Map<String, Object> stats = Map.of("stats_version", 3, "playtime_milliseconds", 1000, "arrows", List.of(List.of(100, 1.0)));
+
+        createMatch(duels, Map.of(a, stats), new TeamRequest(1, List.of(a)), new TeamRequest(0, List.of(UUID.randomUUID())));
+
+        assertThat(export(season).matches().get(0).teams().get(0).players().get(0).info().stats()).isEqualTo(stats);
+    }
+
+    @Test
     void aSeasonWithNoMatchIsEmpty_REQ_054_07() {
         SeasonExportResponse body = export(newSeason(gameType(true, 1)));
 

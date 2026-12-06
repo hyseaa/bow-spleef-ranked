@@ -5,6 +5,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.bowspleef.ranked.config.MatchStatsSchemas;
+import net.bowspleef.ranked.config.PublicApiProperties;
 import net.bowspleef.ranked.dto.SeasonExport;
 import net.bowspleef.ranked.dto.SeasonExportResponse;
 import net.bowspleef.ranked.dto.SeasonMatchExportRow;
@@ -32,6 +34,8 @@ public class SeasonExportService {
     private final RankedSeasonMapper rankedSeasonMapper;
     private final SeasonExportMapper seasonExportMapper;
     private final ObjectMapper objectMapper;
+    private final MatchStatsSchemas matchStatsSchemas;
+    private final PublicApiProperties publicApi;
 
     @Transactional(readOnly = true)
     public SeasonExport export(Long seasonId) {
@@ -44,7 +48,8 @@ public class SeasonExportService {
                 .map(e -> new SeasonExportResponse.Elo(e.getUuid(), e.getName(), e.getElo()))
                 .toList();
         log.info("Season exported: id={}, matches={}, players rated={}", seasonId, matches.size(), elos.size());
-        return new SeasonExport(fileName(seasonId, season.getName()), new SeasonExportResponse(matches, elos));
+        return new SeasonExport(fileName(seasonId, season.getName()),
+                new SeasonExportResponse(statsSchemas(), matches, elos));
     }
 
     /**
@@ -56,6 +61,15 @@ public class SeasonExportService {
                 .replaceAll("[^a-z0-9]+", "-")
                 .replaceAll("^-+|-+$", "");
         return slug.isEmpty() ? "season-" + seasonId + ".json" : "season-" + seasonId + "-" + slug + ".json";
+    }
+
+    /** Each version of the match stats, as a string, to the absolute URL of its schema (REQ-067-09). */
+    private Map<String, String> statsSchemas() {
+        Map<String, String> urls = new LinkedHashMap<>();
+        for (int version : matchStatsSchemas.versions()) {
+            urls.put(String.valueOf(version), publicApi.publicBaseUrl() + MatchStatsSchemas.path(version));
+        }
+        return urls;
     }
 
     /** The rows, already in order (REQ-054-06), grouped into matches, teams and players in that order. */

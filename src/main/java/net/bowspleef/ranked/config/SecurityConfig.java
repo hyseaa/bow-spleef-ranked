@@ -37,7 +37,9 @@ public class SecurityConfig {
                     // a container health check carries no API key (KI-18); the other actuator endpoints need it
                     "/actuator/health",
                     // the schema version and the commit, read by the deployment of the bot (spec 039, REQ-039-10)
-                    "/actuator/info"
+                    "/actuator/info",
+                    // the JSON Schemas of the match stats, read by anyone with a season export (spec 067, REQ-067-06)
+                    "/schemas/**"
                 ).permitAll()
                 .anyRequest().authenticated()
             )

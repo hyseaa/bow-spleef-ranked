@@ -8,11 +8,15 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** The API key protects everything except Swagger, the health probe (KI-18) and the deployment info (spec 039). */
+/**
+ * The API key protects everything except Swagger, the health probe (KI-18), the deployment info (spec 039) and the
+ * JSON Schemas of the match stats (spec 067).
+ */
 @AutoConfigureMockMvc
 class SecurityIntegrationTest extends AbstractIntegrationTest {
 
@@ -47,5 +51,25 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
     void theApiStillNeedsTheKey() throws Exception {
         mockMvc.perform(get("/api/v1/game-types")).andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/game-types").header("X-Api-Key", apiKey)).andExpect(status().isOk());
+    }
+
+    @Test
+    void theSchemasOfTheMatchStatsNeedNoKey_REQ_067_06() throws Exception {
+        byte[] file;
+        try (var in = getClass().getResourceAsStream("/schemas/match-stats/3.json")) {
+            file = in.readAllBytes();
+        }
+        mockMvc.perform(get("/schemas/match-stats/3.json"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/schema+json"))
+                .andExpect(content().bytes(file));
+        mockMvc.perform(get("/schemas/match-stats/1.json")).andExpect(status().isOk());
+    }
+
+    @Test
+    void anUnknownSchemaIsNotFound_REQ_067_06() throws Exception {
+        mockMvc.perform(get("/schemas/match-stats/99.json")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/schemas/match-stats/0.json")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/schemas/match-stats/abc.json")).andExpect(status().isNotFound());
     }
 }

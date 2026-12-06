@@ -7,9 +7,19 @@ import java.util.UUID;
 
 /**
  * The export of a season (spec 054, REQ-054-03): its matches with their teams and players, and the Elo of every
- * player rated in it.
+ * player rated in it. Since spec 067 it starts with the version of its own format and the absolute URL of the JSON
+ * Schema of each version of the match stats (REQ-067-08, REQ-067-09).
  */
-public record SeasonExportResponse(List<Match> matches, List<Elo> elos) {
+public record SeasonExportResponse(int formatVersion, Map<String, String> statsSchemas, List<Match> matches,
+                                   List<Elo> elos) {
+
+    /** The version of this envelope (REQ-067-08): raised by any change of its shape, not of the stats it carries. */
+    public static final int FORMAT_VERSION = 1;
+
+    /** An export of the current format. */
+    public SeasonExportResponse(Map<String, String> statsSchemas, List<Match> matches, List<Elo> elos) {
+        this(FORMAT_VERSION, statsSchemas, matches, elos);
+    }
 
     public record Match(Long id, OffsetDateTime playedAt, List<Team> teams) {}
 

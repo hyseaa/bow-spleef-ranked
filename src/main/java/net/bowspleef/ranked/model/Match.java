@@ -16,4 +16,6 @@ public class Match {
     private String modifiers;
     /** A private game of a custom server's party (spec 038, ADR-0036): left out of the stats and the lists. */
     private boolean privateMatch;
+    /** When the match was cancelled by agreement (spec 068, ADR-0052); null while it stands. */
+    private OffsetDateTime cancelledAt;
 }

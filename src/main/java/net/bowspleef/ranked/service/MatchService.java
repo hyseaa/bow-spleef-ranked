@@ -17,6 +17,9 @@ import net.bowspleef.ranked.exception.DuplicatePlayerInMatchException;
 import net.bowspleef.ranked.exception.GameTypeNotFoundException;
 import net.bowspleef.ranked.exception.IdempotencyKeyReusedException;
 import net.bowspleef.ranked.exception.InvalidTeamSizeException;
+import net.bowspleef.ranked.exception.MatchAlreadyCancelledException;
+import net.bowspleef.ranked.exception.MatchCancelWindowExpiredException;
+import net.bowspleef.ranked.exception.MatchNotCancellableException;
 import net.bowspleef.ranked.exception.MatchNotFoundException;
 import net.bowspleef.ranked.exception.NoActiveRankedSeasonException;
 import net.bowspleef.ranked.exception.ScoreOutOfRangeException;
@@ -42,6 +45,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -330,7 +334,8 @@ public class MatchService {
         Map<UUID, Map<String, Object>> stats = playerStats.isEmpty() ? null : playerStats;
         return new MatchResponse(match.getId(), match.getGameType(), displayName, match.getSource(),
                 source.map(Source::getDisplayName).orElse(null), source.map(Source::getKind).orElse(null),
-                match.getPlayedAt(), teams, match.getRankedSeasonId(), stats, readModifiers(match), match.isPrivateMatch());
+                match.getPlayedAt(), teams, match.getRankedSeasonId(), stats, readModifiers(match), match.isPrivateMatch(),
+                match.getCancelledAt());
     }
 
     /** The modifiers sent with a match as the JSON that is stored; null when the client sent none. */
@@ -410,5 +415,61 @@ public class MatchService {
             log.debug("Season marked dirty for ELO recompute: seasonId={}", match.getRankedSeasonId());
         }
         log.info("Match deleted: id={}, ranked={}", id, match.getRankedSeasonId() != null);
+    }
+
+    /**
+     * Soft-cancels a match by agreement (spec 068, ADR-0052): unlike {@link #deleteMatch}, the row stays, excluded
+     * from the stats, leaderboards, ratings and the public replay list the same way a private match already is
+     * (ADR-0036). The caller (the plugin) is trusted to have already gathered every other player's agreement; this
+     * only re-checks what the API can verify on its own: the match is ranked, recorded less than an hour ago, and
+     * not already cancelled (REQ-068-03).
+     */
+    @Transactional
+    public MatchResponse cancelMatch(Long id) {
+        log.info("Cancelling match: id={}", id);
+        Match match = matchMapper.findById(id).orElseThrow(() -> {
+            log.warn("Match not found for cancellation: id={}", id);
+            return new MatchNotFoundException(id);
+        });
+        if (match.getCancelledAt() != null) {
+            log.warn("Match already cancelled: id={}", id);
+            throw new MatchAlreadyCancelledException(id);
+        }
+        GameType gameType = gameTypeMapper.findByName(match.getGameType())
+                .orElseThrow(() -> new GameTypeNotFoundException(match.getGameType()));
+        if (!gameType.isRanked()) {
+            log.warn("Match not cancellable, not ranked: id={}, gameType={}", id, match.getGameType());
+            throw new MatchNotCancellableException(id);
+        }
+        if (match.getPlayedAt().isBefore(OffsetDateTime.now().minusHours(1))) {
+            log.warn("Match cancel window expired: id={}, playedAt={}", id, match.getPlayedAt());
+            throw new MatchCancelWindowExpiredException(id);
+        }
+        if (matchMapper.cancel(id) == 0) {
+            // a concurrent call cancelled it first
+            log.warn("Match already cancelled (race): id={}", id);
+            throw new MatchAlreadyCancelledException(id);
+        }
+        if (match.getRankedSeasonId() != null) {
+            rankedSeasonMapper.markEloDirty(match.getRankedSeasonId());
+            log.debug("Season marked dirty for ELO recompute after cancellation: seasonId={}", match.getRankedSeasonId());
+        }
+        log.info("Match cancelled: id={}, ranked={}", id, match.getRankedSeasonId() != null);
+        return getMatch(id);
+    }
+
+    /**
+     * A player's own ranked matches recorded less than an hour ago, not already cancelled (spec 068): feeds the
+     * plugin's {@code /cancel} menu.
+     */
+    @Transactional(readOnly = true)
+    public List<MatchResponse> getCancellableMatches(UUID playerUuid) {
+        log.debug("Fetching cancellable matches: playerUuid={}", playerUuid);
+        OffsetDateTime cutoff = OffsetDateTime.now().minusHours(1);
+        List<MatchResponse> content = matchMapper.findCancellableForPlayer(playerUuid, cutoff).stream()
+                .map(match -> getMatch(match.getId()))
+                .toList();
+        log.debug("Cancellable matches fetched: playerUuid={}, count={}", playerUuid, content.size());
+        return content;
     }
 }

@@ -22,8 +22,18 @@ public record MatchResponse(
         /** The modifiers of the game (spec 010), or null when the match carries none. */
         Map<String, Object> modifiers,
         /** A private game of a custom server's party (spec 038, ADR-0036). */
-        @JsonProperty("private") boolean privateMatch
+        @JsonProperty("private") boolean privateMatch,
+        /** When the match was cancelled by agreement (spec 068, ADR-0052); null while it stands. */
+        OffsetDateTime cancelledAt
 ) {
+
+    /** A match not cancelled: the form used before spec 068. */
+    public MatchResponse(Long id, String gameType, String gameTypeDisplayName, String source, String sourceDisplayName,
+                         String sourceKind, OffsetDateTime playedAt, List<TeamResponse> teams, Long rankedSeasonId,
+                         Map<UUID, Map<String, Object>> playerStats, Map<String, Object> modifiers, boolean privateMatch) {
+        this(id, gameType, gameTypeDisplayName, source, sourceDisplayName, sourceKind, playedAt, teams, rankedSeasonId,
+                playerStats, modifiers, privateMatch, null);
+    }
 
     /** A match that is not private: the form used before spec 038. */
     public MatchResponse(Long id, String gameType, String gameTypeDisplayName, String source, String sourceDisplayName,

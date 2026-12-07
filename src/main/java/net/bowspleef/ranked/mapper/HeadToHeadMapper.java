@@ -19,7 +19,8 @@ public interface HeadToHeadMapper {
             + "JOIN team_player tpa ON tpa.team_id = ta.id AND tpa.player_uuid = #{player} "
             + "JOIN team tb ON tb.match_id = m.id AND tb.id <> ta.id "
             + "JOIN team_player tpb ON tpb.team_id = tb.id AND tpb.player_uuid = #{opponent} ";
-    String MATCHES_WHERE = "WHERE m.ranked_season_id = #{seasonId} ";
+    // spec 068, ADR-0052: a cancelled match is left out, the same way a deleted one already is.
+    String MATCHES_WHERE = "WHERE m.ranked_season_id = #{seasonId} AND m.cancelled_at IS NULL ";
     String MATCHES = MATCHES_FROM + MATCHES_WHERE;
 
     @Select("SELECT m.id AS match_id, m.played_at, ta.score, tb.score AS opponent_score, "

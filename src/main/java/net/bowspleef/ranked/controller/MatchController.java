@@ -93,4 +93,16 @@ public class MatchController {
         matchService.deleteMatch(id);
         log.info("Call to API: DELETE /api/v1/matches/{} completed", id);
     }
+
+    @PostMapping("/{id}/cancel")
+    @Operation(summary = "Cancel a match by agreement (spec 068)",
+            description = "Soft-cancels a ranked match recorded less than an hour ago: unlike DELETE, the row "
+                    + "stays, excluded from stats, leaderboards, ratings and the public replay list. The caller "
+                    + "is trusted to have already gathered every other player's agreement (ADR-0052).")
+    public MatchResponse cancelMatch(@PathVariable Long id) {
+        log.info("Call to API: POST /api/v1/matches/{}/cancel with parameters: id={}", id, id);
+        MatchResponse response = matchService.cancelMatch(id);
+        log.info("Call to API: POST /api/v1/matches/{}/cancel completed", id);
+        return response;
+    }
 }

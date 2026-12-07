@@ -2,6 +2,7 @@ package net.bowspleef.ranked.controller;
 
 import net.bowspleef.ranked.dto.HeadToHeadResponse;
 import net.bowspleef.ranked.dto.MatchHistoryResponse;
+import net.bowspleef.ranked.dto.MatchResponse;
 import net.bowspleef.ranked.dto.PlayerSearchResponse;
 import net.bowspleef.ranked.dto.LeaderboardEntryResponse;
 import net.bowspleef.ranked.dto.PageResponse;
@@ -9,6 +10,7 @@ import net.bowspleef.ranked.dto.PlayerResponse;
 import net.bowspleef.ranked.dto.PlayerSeasonEloResponse;
 import net.bowspleef.ranked.dto.PlayerStatsResponse;
 import net.bowspleef.ranked.dto.WinsLeaderboardEntryResponse;
+import net.bowspleef.ranked.service.MatchService;
 import net.bowspleef.ranked.service.PlayerService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -38,6 +40,7 @@ import java.util.UUID;
 public class PlayerController {
 
     private final PlayerService playerService;
+    private final MatchService matchService;
 
     @PutMapping("/{uuid}")
     @Operation(summary = "Register a player by UUID (auto-fetches username from Mojang)")
@@ -152,6 +155,15 @@ public class PlayerController {
         log.info("Call to API: GET /api/v1/players/{}/head-to-head/{} with parameters: seasonId={}, page={}, size={}", uuid, opponentUuid, seasonId, page, size);
         HeadToHeadResponse response = playerService.getHeadToHead(uuid, opponentUuid, seasonId, page, size);
         log.info("Call to API: GET /api/v1/players/{}/head-to-head/{} completed", uuid, opponentUuid);
+        return response;
+    }
+
+    @GetMapping("/{uuid}/matches/cancellable")
+    @Operation(summary = "A player's own ranked matches recorded less than an hour ago, not cancelled (spec 068)")
+    public List<MatchResponse> getCancellableMatches(@PathVariable UUID uuid) {
+        log.info("Call to API: GET /api/v1/players/{}/matches/cancellable with parameters: uuid={}", uuid, uuid);
+        List<MatchResponse> response = matchService.getCancellableMatches(uuid);
+        log.info("Call to API: GET /api/v1/players/{}/matches/cancellable completed: {} match(es)", uuid, response.size());
         return response;
     }
 }

@@ -15,6 +15,9 @@ import net.bowspleef.ranked.exception.GameTypeNotFoundException;
 import net.bowspleef.ranked.exception.IdempotencyKeyReusedException;
 import net.bowspleef.ranked.exception.PrivateRankedMatchException;
 import net.bowspleef.ranked.exception.InvalidTeamSizeException;
+import net.bowspleef.ranked.exception.MatchAlreadyCancelledException;
+import net.bowspleef.ranked.exception.MatchCancelWindowExpiredException;
+import net.bowspleef.ranked.exception.MatchNotCancellableException;
 import net.bowspleef.ranked.exception.MatchNotFoundException;
 import net.bowspleef.ranked.mapper.EloMapper;
 import net.bowspleef.ranked.mapper.GameTypeMapper;
@@ -762,5 +765,108 @@ class MatchServiceTest {
                 List.of(new TeamRequest(3, List.of(a)), new TeamRequest(1, List.of(b))), null, null, true), KEY))
                 .isInstanceOf(IdempotencyKeyReusedException.class);
         assertNothingWritten();
+    }
+
+    // ---- spec 068: cancelling a match by agreement (ADR-0052) ----------------------------------------
+
+    private static GameType rankedType(String name) {
+        GameType gameType = new GameType();
+        gameType.setName(name);
+        gameType.setDisplayName(name);
+        gameType.setRanked(true);
+        return gameType;
+    }
+
+    private static GameType notRankedType(String name) {
+        GameType gameType = new GameType();
+        gameType.setName(name);
+        gameType.setDisplayName(name);
+        gameType.setRanked(false);
+        return gameType;
+    }
+
+    private Match cancellableMatch(long id, String gameType, Long rankedSeasonId) {
+        Match match = new Match();
+        match.setId(id);
+        match.setGameType(gameType);
+        match.setRankedSeasonId(rankedSeasonId);
+        match.setPlayedAt(OffsetDateTime.now().minusMinutes(30));
+        when(matchMapper.findById(id)).thenReturn(Optional.of(match));
+        return match;
+    }
+
+    @Test
+    void cancelMatch_ranked_withinWindow_cancelsAndMarksDirty_REQ_068_03_REQ_068_04() {
+        cancellableMatch(1L, "BEDWARS", 10L);
+        when(gameTypeMapper.findByName("BEDWARS")).thenReturn(Optional.of(rankedType("BEDWARS")));
+        when(matchMapper.cancel(1L)).thenReturn(1);
+        when(teamMapper.findByMatchId(1L)).thenReturn(List.of());
+
+        MatchResponse response = matchService.cancelMatch(1L);
+
+        assertThat(response.id()).isEqualTo(1L);
+        verify(matchMapper).cancel(1L);
+        verify(rankedSeasonMapper).markEloDirty(10L);
+    }
+
+    @Test
+    void cancelMatch_notRanked_isRefused_REQ_068_01() {
+        cancellableMatch(2L, "CLASSIC", null);
+        when(gameTypeMapper.findByName("CLASSIC")).thenReturn(Optional.of(notRankedType("CLASSIC")));
+
+        assertThatThrownBy(() -> matchService.cancelMatch(2L)).isInstanceOf(MatchNotCancellableException.class);
+        verify(matchMapper, never()).cancel(any());
+        verify(rankedSeasonMapper, never()).markEloDirty(any());
+    }
+
+    @Test
+    void cancelMatch_alreadyCancelled_isRefused_REQ_068_03() {
+        Match match = cancellableMatch(3L, "BEDWARS", 10L);
+        match.setCancelledAt(OffsetDateTime.now().minusMinutes(1));
+
+        assertThatThrownBy(() -> matchService.cancelMatch(3L)).isInstanceOf(MatchAlreadyCancelledException.class);
+        verifyNoInteractions(gameTypeMapper);
+        verify(matchMapper, never()).cancel(any());
+        verify(rankedSeasonMapper, never()).markEloDirty(any());
+    }
+
+    @Test
+    void cancelMatch_olderThanOneHour_isRefused_REQ_068_03() {
+        Match match = cancellableMatch(4L, "BEDWARS", 10L);
+        match.setPlayedAt(OffsetDateTime.now().minusHours(2));
+        when(gameTypeMapper.findByName("BEDWARS")).thenReturn(Optional.of(rankedType("BEDWARS")));
+
+        assertThatThrownBy(() -> matchService.cancelMatch(4L)).isInstanceOf(MatchCancelWindowExpiredException.class);
+        verify(matchMapper, never()).cancel(any());
+        verify(rankedSeasonMapper, never()).markEloDirty(any());
+    }
+
+    @Test
+    void cancelMatch_concurrentlyAlreadyCancelled_isRefused_REQ_068_03() {
+        cancellableMatch(5L, "BEDWARS", 10L);
+        when(gameTypeMapper.findByName("BEDWARS")).thenReturn(Optional.of(rankedType("BEDWARS")));
+        when(matchMapper.cancel(5L)).thenReturn(0);
+
+        assertThatThrownBy(() -> matchService.cancelMatch(5L)).isInstanceOf(MatchAlreadyCancelledException.class);
+        verify(rankedSeasonMapper, never()).markEloDirty(any());
+    }
+
+    @Test
+    void cancelMatch_notFound_throwsException() {
+        when(matchMapper.findById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> matchService.cancelMatch(99L)).isInstanceOf(MatchNotFoundException.class);
+    }
+
+    @Test
+    void getCancellableMatches_mapsEachMatch_REQ_068_02() {
+        UUID uuid = UUID.randomUUID();
+        Match match = cancellableMatch(6L, "BEDWARS", null);
+        when(teamMapper.findByMatchId(6L)).thenReturn(List.of());
+        when(matchMapper.findCancellableForPlayer(org.mockito.ArgumentMatchers.eq(uuid), any())).thenReturn(List.of(match));
+
+        List<MatchResponse> cancellable = matchService.getCancellableMatches(uuid);
+
+        assertThat(cancellable).singleElement().satisfies(m -> assertThat(m.id()).isEqualTo(6L));
     }
 }

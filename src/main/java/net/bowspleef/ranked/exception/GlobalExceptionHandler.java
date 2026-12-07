@@ -78,6 +78,21 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_ENTITY, "PRIVATE_RANKED_MATCH", ex.getMessage());
     }
 
+    @ExceptionHandler(MatchAlreadyCancelledException.class)
+    public ProblemDetail handleMatchAlreadyCancelled(MatchAlreadyCancelledException ex) {
+        return problem(HttpStatus.CONFLICT, "MATCH_ALREADY_CANCELLED", ex.getMessage());
+    }
+
+    @ExceptionHandler(MatchCancelWindowExpiredException.class)
+    public ProblemDetail handleMatchCancelWindowExpired(MatchCancelWindowExpiredException ex) {
+        return problem(HttpStatus.UNPROCESSABLE_ENTITY, "MATCH_CANCEL_WINDOW_EXPIRED", ex.getMessage());
+    }
+
+    @ExceptionHandler(MatchNotCancellableException.class)
+    public ProblemDetail handleMatchNotCancellable(MatchNotCancellableException ex) {
+        return problem(HttpStatus.UNPROCESSABLE_ENTITY, "MATCH_NOT_CANCELLABLE", ex.getMessage());
+    }
+
     @ExceptionHandler(DuelChallengeNotFoundException.class)
     public ProblemDetail handleDuelChallengeNotFound(DuelChallengeNotFoundException ex) {
         return problem(HttpStatus.NOT_FOUND, "DUEL_CHALLENGE_NOT_FOUND", ex.getMessage());

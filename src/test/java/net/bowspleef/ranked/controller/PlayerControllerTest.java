@@ -10,6 +10,7 @@ import net.bowspleef.ranked.exception.RankedSeasonNotFoundException;
 import net.bowspleef.ranked.dto.PageResponse;
 import net.bowspleef.ranked.dto.PlayerResponse;
 import net.bowspleef.ranked.exception.PlayerNotFoundException;
+import net.bowspleef.ranked.service.MatchService;
 import net.bowspleef.ranked.service.PlayerService;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
@@ -42,6 +43,8 @@ class PlayerControllerTest {
 
     @MockBean
     private PlayerService playerService;
+    @MockBean
+    private MatchService matchService;
 
     @Test
     void upsertPlayer_returns200() throws Exception {

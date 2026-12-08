@@ -2,8 +2,8 @@
 // Spec 039 (REQ-039-04, REQ-039-05), ADR-0037: writes the .env files of the VPS from the GitHub Environment.
 // The same file is in ../api/deploy/ and ../bot/deploy/: change both.
 //
-//   node deploy/render-env.mjs deploy/env.manifest <out dir>             (in the step "The .env files" of deploy.yml)
-//   node deploy/render-env.mjs --check-workflow deploy/env.manifest .github/workflows/deploy.yml   (in the CI)
+//   node deploy/render-env.mjs deploy/env.manifest <out dir>             (in the step "The .env files" of deploy-vps.yml)
+//   node deploy/render-env.mjs --check-workflow deploy/env.manifest .github/workflows/deploy-vps.yml   (render-env.test.mjs)
 //
 // The manifest lists every environment variable of the project, one per line:
 //   <file> <NAME> <source> <need>      source: secret | var | workflow; need: required | optional

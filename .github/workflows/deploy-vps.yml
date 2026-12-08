@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Secrets: the variables of deploy/env.manifest marked secret, VPS_HOST, VPS_SSH_KEY (this repository's own key,
-    # bound to the gate). Variables: the others, VPS_USER (ranked), VPS_KNOWN_HOSTS. Limited to main.
+    # bound to the gate). Variables: the others, VPS_USER (ranked-api), VPS_KNOWN_HOSTS. Limited to main.
     environment: production
     steps:
       - name: Only from main

@@ -123,10 +123,10 @@ test('REQ-039-12: the step "The .env files" maps each variable by name from its 
   assert.deepEqual(checkWorkflowMapping(entries, 'jobs: {}'), ['no step "The .env files"']);
 });
 
-test('REQ-039-12: this repository\'s deploy.yml maps exactly the variables of its manifest', () => {
+test('REQ-039-12, REQ-051-09: this repository\'s deploy-vps.yml maps exactly the variables of its manifest', () => {
   const root = path.join(HERE, '..');
   const problems = checkWorkflowMapping(parseManifest(fs.readFileSync(path.join(HERE, 'env.manifest'), 'utf8')),
-    fs.readFileSync(path.join(root, '.github', 'workflows', 'deploy.yml'), 'utf8'));
+    fs.readFileSync(path.join(root, '.github', 'workflows', 'deploy-vps.yml'), 'utf8'));
   assert.deepEqual(problems, []);
 });
 

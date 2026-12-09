@@ -7,5 +7,5 @@ import java.util.List;
  * donations can be recorded. Amounts in cents, percentages in basis points (ADR-0055).
  */
 public record CashprizeResponse(Long seasonId, String seasonName, String gameType, boolean eligible, boolean open,
-                                int hostingShareBp, List<Integer> splitBp, long totalCents, long donationCount) {
+                                int fundingShareBp, List<Integer> splitBp, long totalCents, long donationCount) {
 }

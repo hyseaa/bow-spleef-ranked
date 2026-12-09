@@ -45,7 +45,7 @@ import java.util.UUID;
 
 /**
  * The community cashprize of the seasons, kept as a ledger by hand (spec 048, ADR-0055): which seasons are eligible,
- * their hosting share and split, the donation link. The system never handles money. Every write carries the Discord
+ * their funding share and split, the donation link. The system never handles money. Every write carries the Discord
  * id of the cashprize admin, checked by the bot and stored here.
  */
 @Slf4j
@@ -64,7 +64,7 @@ public class CashprizeService {
     private final EloRecomputeService eloRecomputeService;
     private final UsernameCache usernameCache;
 
-    /** REQ-048-01, REQ-048-09, REQ-048-19: created on first use with the default hosting share and split. */
+    /** REQ-048-01, REQ-048-09, REQ-048-19: created on first use with the default funding share and split. */
     @Transactional
     public CashprizeResponse setEligible(Long seasonId, boolean eligible, String actorDiscordId) {
         log.info("Setting cashprize eligibility: seasonId={}, eligible={}, actor={}", seasonId, eligible, actorDiscordId);
@@ -81,7 +81,7 @@ public class CashprizeService {
             Cashprize cashprize = new Cashprize();
             cashprize.setRankedSeasonId(seasonId);
             cashprize.setEligible(true);
-            cashprize.setHostingShareBp(CashprizeMath.DEFAULT_HOSTING_SHARE_BP);
+            cashprize.setFundingShareBp(CashprizeMath.DEFAULT_FUNDING_SHARE_BP);
             cashprize.setUpdatedByDiscordId(actorDiscordId);
             cashprizeMapper.insert(cashprize);
             writeSplit(seasonId, CashprizeMath.DEFAULT_SPLIT_BP);
@@ -92,11 +92,11 @@ public class CashprizeService {
 
     /** REQ-048-08, REQ-048-16, REQ-048-19. */
     @Transactional
-    public CashprizeResponse setHostingShare(Long seasonId, int hostingShareBp, String actorDiscordId) {
-        log.info("Setting cashprize hosting share: seasonId={}, bp={}, actor={}", seasonId, hostingShareBp, actorDiscordId);
-        CashprizeMath.validateHostingShare(hostingShareBp);
+    public CashprizeResponse setFundingShare(Long seasonId, int fundingShareBp, String actorDiscordId) {
+        log.info("Setting cashprize funding share: seasonId={}, bp={}, actor={}", seasonId, fundingShareBp, actorDiscordId);
+        CashprizeMath.validateFundingShare(fundingShareBp);
         lockEditable(seasonId);
-        cashprizeMapper.updateHostingShare(seasonId, hostingShareBp, actorDiscordId);
+        cashprizeMapper.updateFundingShare(seasonId, fundingShareBp, actorDiscordId);
         return getCashprize(seasonId);
     }
 
@@ -156,7 +156,7 @@ public class CashprizeService {
 
     /**
      * REQ-048-10: called in the deactivation of a season, after it was made inactive. An eligible cashprize not yet
-     * frozen gets its total, its hosting share's amount and one prize per position of the split that has a player,
+     * frozen gets its total, its funding share's amount and one prize per position of the split that has a player,
      * in the Elo leaderboard's order ({@code /hy-leaderboard}); a season whose Elo is stale is recomputed first.
      */
     @Transactional
@@ -173,7 +173,7 @@ public class CashprizeService {
         long total = donationMapper.totalBySeason(seasonId);
         List<Integer> split = cashprizeMapper.findSplit(seasonId);
         List<LeaderboardRow> top = eloMapper.findLeaderboard(seasonId, split.size(), 0);
-        CashprizeMath.Breakdown breakdown = CashprizeMath.breakdown(total, cashprize.getHostingShareBp(), split, top.size());
+        CashprizeMath.Breakdown breakdown = CashprizeMath.breakdown(total, cashprize.getFundingShareBp(), split, top.size());
         for (int i = 0; i < top.size(); i++) {
             CashprizePrize prize = new CashprizePrize();
             prize.setRankedSeasonId(seasonId);
@@ -183,9 +183,9 @@ public class CashprizeService {
             prize.setAmountCents(breakdown.shareCents().get(i));
             prizeMapper.insert(prize);
         }
-        cashprizeMapper.freeze(seasonId, total, breakdown.hostingCents());
-        log.info("Cashprize frozen: seasonId={}, totalCents={}, hostingCents={}, prizes={}",
-                seasonId, total, breakdown.hostingCents(), top.size());
+        cashprizeMapper.freeze(seasonId, total, breakdown.fundingCents());
+        log.info("Cashprize frozen: seasonId={}, totalCents={}, fundingCents={}, prizes={}",
+                seasonId, total, breakdown.fundingCents(), top.size());
     }
 
     /**
@@ -201,7 +201,7 @@ public class CashprizeService {
         CashprizeMath.Breakdown breakdown;
         if (cashprize.getFrozenAt() != null) {
             List<CashprizePrize> prizes = prizeMapper.findBySeason(seasonId);
-            breakdown = CashprizeMath.breakdown(cashprize.getTotalCents(), cashprize.getHostingShareBp(), split,
+            breakdown = CashprizeMath.breakdown(cashprize.getTotalCents(), cashprize.getFundingShareBp(), split,
                     prizes.size());
             for (int i = 0; i < split.size(); i++) {
                 CashprizePrize prize = i < prizes.size() ? prizes.get(i) : null;
@@ -210,15 +210,15 @@ public class CashprizeService {
             }
         } else {
             List<LeaderboardRow> top = eloMapper.findLeaderboard(seasonId, split.size(), 0);
-            breakdown = CashprizeMath.breakdown(donationMapper.totalBySeason(seasonId), cashprize.getHostingShareBp(),
+            breakdown = CashprizeMath.breakdown(donationMapper.totalBySeason(seasonId), cashprize.getFundingShareBp(),
                     split, top.size());
             for (int i = 0; i < split.size(); i++) {
                 positions.add(position(i, split, breakdown, i < top.size() ? top.get(i).getUuid() : null, null));
             }
         }
         return new CashprizeSummaryResponse(seasonId, season.getName(), isOpen(cashprize, season),
-                cashprize.getFrozenAt(), breakdown.totalCents(), cashprize.getHostingShareBp(),
-                breakdown.hostingCents(), breakdown.poolCents(), breakdown.notDistributedCents(), positions);
+                cashprize.getFrozenAt(), breakdown.totalCents(), cashprize.getFundingShareBp(),
+                breakdown.fundingCents(), breakdown.poolCents(), breakdown.prizesCents(), positions);
     }
 
     /** REQ-048-13: a frozen prize marked paid, once; the system never sends the money. */
@@ -365,14 +365,14 @@ public class CashprizeService {
                 .orElseThrow(() -> new CashprizeNotFoundException("Season " + seasonId + " is not eligible for a cashprize"));
     }
 
-    /** Locks an eligible cashprize whose split and hosting share may still change (REQ-048-16). */
+    /** Locks an eligible cashprize whose split and funding share may still change (REQ-048-16). */
     private Cashprize lockEditable(Long seasonId) {
         Cashprize cashprize = cashprizeMapper.lockBySeasonId(seasonId)
                 .filter(Cashprize::isEligible)
                 .orElseThrow(() -> new CashprizeNotFoundException("Season " + seasonId + " is not eligible for a cashprize"));
         if (donationMapper.countBySeason(seasonId) > 0) {
             throw new CashprizeHasDonationsException("Season " + seasonId
-                    + " already has donations: its split and hosting share no longer change");
+                    + " already has donations: its split and funding share no longer change");
         }
         return cashprize;
     }
@@ -396,7 +396,7 @@ public class CashprizeService {
     private CashprizeResponse toResponse(Cashprize cashprize, RankedSeason season) {
         Long seasonId = cashprize.getRankedSeasonId();
         return new CashprizeResponse(seasonId, season.getName(), season.getGameType(), cashprize.isEligible(),
-                isOpen(cashprize, season), cashprize.getHostingShareBp(), cashprizeMapper.findSplit(seasonId),
+                isOpen(cashprize, season), cashprize.getFundingShareBp(), cashprizeMapper.findSplit(seasonId),
                 donationMapper.totalBySeason(seasonId), donationMapper.countBySeason(seasonId));
     }
 }

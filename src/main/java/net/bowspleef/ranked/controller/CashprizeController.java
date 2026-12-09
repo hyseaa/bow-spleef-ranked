@@ -14,7 +14,7 @@ import net.bowspleef.ranked.dto.CashprizeDonationCorrection;
 import net.bowspleef.ranked.dto.CashprizeDonationRequest;
 import net.bowspleef.ranked.dto.CashprizeDonationResponse;
 import net.bowspleef.ranked.dto.CashprizeEligibilityRequest;
-import net.bowspleef.ranked.dto.CashprizeHostingShareRequest;
+import net.bowspleef.ranked.dto.CashprizeFundingShareRequest;
 import net.bowspleef.ranked.dto.CashprizeLinkRequest;
 import net.bowspleef.ranked.dto.CashprizeLinkResponse;
 import net.bowspleef.ranked.dto.CashprizePositionResponse;
@@ -64,7 +64,7 @@ public class CashprizeController {
 
     @GetMapping("/cashprizes/{seasonId}")
     @Operation(summary = "The figures of a season's cashprize",
-            description = "Total, hosting share, prize pool, not distributed, and each position of the split with "
+            description = "Total, funding (its share and whatever no player receives), prize pool, prizes, and each position of the split with "
                     + "its amount and player: today's holder while the season runs, the frozen one after "
                     + "(REQ-048-06, REQ-048-13). `404 CASHPRIZE_NOT_FOUND` for a season not eligible.")
     public CashprizeSummaryResponse getSummary(@PathVariable Long seasonId) {
@@ -74,7 +74,7 @@ public class CashprizeController {
 
     @PutMapping("/cashprizes/{seasonId}/eligibility")
     @Operation(summary = "Mark a season eligible for a cashprize or not",
-            description = "Created on first use with a 10 % hosting share and the default split (REQ-048-01, "
+            description = "Created on first use with a 10 % funding share and the default split (REQ-048-01, "
                     + "REQ-048-09, REQ-048-19); `409 SEASON_NOT_ACTIVE` for an ended season.")
     public CashprizeResponse setEligibility(@PathVariable Long seasonId,
                                             @Valid @RequestBody CashprizeEligibilityRequest request) {
@@ -82,13 +82,13 @@ public class CashprizeController {
         return cashprizeService.setEligible(seasonId, request.eligible(), request.actorDiscordId());
     }
 
-    @PutMapping("/cashprizes/{seasonId}/hosting-share")
-    @Operation(summary = "Set the hosting share of a season's cashprize",
+    @PutMapping("/cashprizes/{seasonId}/funding-share")
+    @Operation(summary = "Set the funding share of a season's cashprize",
             description = "In basis points, 0 to 10000, before the first donation only (REQ-048-16, REQ-048-19).")
-    public CashprizeResponse setHostingShare(@PathVariable Long seasonId,
-                                             @Valid @RequestBody CashprizeHostingShareRequest request) {
-        log.info("Call to API: PUT /api/v1/cashprizes/{}/hosting-share with parameters: request={}", seasonId, request);
-        return cashprizeService.setHostingShare(seasonId, request.hostingShareBp(), request.actorDiscordId());
+    public CashprizeResponse setFundingShare(@PathVariable Long seasonId,
+                                             @Valid @RequestBody CashprizeFundingShareRequest request) {
+        log.info("Call to API: PUT /api/v1/cashprizes/{}/funding-share with parameters: request={}", seasonId, request);
+        return cashprizeService.setFundingShare(seasonId, request.fundingShareBp(), request.actorDiscordId());
     }
 
     @PutMapping("/cashprizes/{seasonId}/split")

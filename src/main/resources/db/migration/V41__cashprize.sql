@@ -1,16 +1,18 @@
 -- Spec 048 (ADR-0055): a community cashprize per eligible ranked season, kept as a ledger by hand. The system never
 -- handles money: the cashprize admin records the donations he received on his own account. Amounts are whole
--- cents, percentages whole basis points (1 % = 100); a hosting share is taken first, the split applies to the rest.
+-- cents, percentages whole basis points (1 % = 100); a funding share is taken first, the split applies to the rest,
+-- and whatever no player receives goes to the funding too.
 
 -- The cashprize of a season: created when the season is first marked eligible.
 CREATE TABLE cashprize (
     ranked_season_id      BIGINT      PRIMARY KEY REFERENCES ranked_season(id),
     eligible              BOOLEAN     NOT NULL,
-    hosting_share_bp      INT         NOT NULL DEFAULT 1000 CHECK (hosting_share_bp BETWEEN 0 AND 10000),
+    funding_share_bp      INT         NOT NULL DEFAULT 1000 CHECK (funding_share_bp BETWEEN 0 AND 10000),
     -- Set when the season is deactivated (REQ-048-10), with the figures frozen then.
     frozen_at             TIMESTAMPTZ NULL,
     total_cents           BIGINT      NULL,
-    hosting_cents         BIGINT      NULL,
+    -- the funding share of the total and whatever no player receives
+    funding_cents         BIGINT      NULL,
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_by_discord_id VARCHAR(32) NOT NULL
 );

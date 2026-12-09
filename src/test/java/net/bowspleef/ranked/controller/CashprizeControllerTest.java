@@ -76,19 +76,19 @@ class CashprizeControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].seasonId").value(7))
                 .andExpect(jsonPath("$[0].open").value(true))
-                .andExpect(jsonPath("$[0].hostingShareBp").value(1000))
+                .andExpect(jsonPath("$[0].fundingShareBp").value(1000))
                 .andExpect(jsonPath("$[0].totalCents").value(1250));
     }
 
     @Test
-    void summaryGivesTheHostingShareAndEachPosition_REQ_048_06_REQ_048_19() throws Exception {
+    void summaryGivesTheFundingShareAndEachPosition_REQ_048_06_REQ_048_19() throws Exception {
         when(service.getSummary(7L)).thenReturn(new CashprizeSummaryResponse(7L, "Season 7", false,
                 OffsetDateTime.now(), 10_000, 1000, 1000, 9000, 0,
                 List.of(new CashprizePositionResponse(1, 5000, 4500, A, "Alice", null))));
 
         mockMvc.perform(get("/api/v1/cashprizes/7"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.hostingCents").value(1000))
+                .andExpect(jsonPath("$.fundingCents").value(1000))
                 .andExpect(jsonPath("$.poolCents").value(9000))
                 .andExpect(jsonPath("$.positions[0].amountCents").value(4500))
                 .andExpect(jsonPath("$.positions[0].username").value("Alice"));
@@ -114,17 +114,17 @@ class CashprizeControllerTest {
     }
 
     @Test
-    void splitAndHostingShareErrors_REQ_048_08_REQ_048_16() throws Exception {
+    void splitAndFundingShareErrors_REQ_048_08_REQ_048_16() throws Exception {
         when(service.setSplit(eq(7L), any(), anyString())).thenThrow(new InvalidCashprizeShareException("101 %"));
-        when(service.setHostingShare(eq(7L), anyInt(), anyString()))
+        when(service.setFundingShare(eq(7L), anyInt(), anyString()))
                 .thenThrow(new CashprizeHasDonationsException("donations"));
 
         mockMvc.perform(put("/api/v1/cashprizes/7/split").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"sharesBp\": [9000, 2000], \"actorDiscordId\": \"" + ADMIN + "\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_CASHPRIZE_SHARE"));
-        mockMvc.perform(put("/api/v1/cashprizes/7/hosting-share").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"hostingShareBp\": 500, \"actorDiscordId\": \"" + ADMIN + "\"}"))
+        mockMvc.perform(put("/api/v1/cashprizes/7/funding-share").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fundingShareBp\": 500, \"actorDiscordId\": \"" + ADMIN + "\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CASHPRIZE_HAS_DONATIONS"));
     }

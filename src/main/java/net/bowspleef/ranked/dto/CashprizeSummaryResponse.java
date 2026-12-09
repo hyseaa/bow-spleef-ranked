@@ -4,11 +4,13 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * What {@code /hy-cashprize show} displays (REQ-048-06, REQ-048-13): the total, the hosting share taken first, the
- * prize pool, the part not distributed and each position of the split with its amount and its player (today's
- * holder for a running season, the frozen one for an ended season). {@code frozenAt} is set for an ended season.
+ * What {@code /hy-cashprize show} displays (REQ-048-06, REQ-048-13, REQ-048-19): the total; the funding, its share of
+ * the total and everything no player receives; the prize pool the split applies to; what the players receive
+ * ({@code prizesCents}, so that {@code fundingCents + prizesCents == totalCents}); and each position of the split with
+ * its amount and its player (today's holder for a running season, the frozen one for an ended season).
+ * {@code frozenAt} is set for an ended season.
  */
 public record CashprizeSummaryResponse(Long seasonId, String seasonName, boolean open, OffsetDateTime frozenAt,
-                                       long totalCents, int hostingShareBp, long hostingCents, long poolCents,
-                                       long notDistributedCents, List<CashprizePositionResponse> positions) {
+                                       long totalCents, int fundingShareBp, long fundingCents, long poolCents,
+                                       long prizesCents, List<CashprizePositionResponse> positions) {
 }

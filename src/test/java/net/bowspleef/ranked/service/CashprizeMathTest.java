@@ -12,77 +12,79 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Spec 048: the hosting share, the prize pool and the shares, in cents and basis points (ADR-0055). */
+/** Spec 048: the funding share, the prize pool and the shares, in cents and basis points (ADR-0055). */
 class CashprizeMathTest {
 
     @Test
     void defaults_REQ_048_09_REQ_048_19() {
-        assertThat(CashprizeMath.DEFAULT_HOSTING_SHARE_BP).isEqualTo(1000);
+        assertThat(CashprizeMath.DEFAULT_FUNDING_SHARE_BP).isEqualTo(1000);
         assertThat(CashprizeMath.DEFAULT_SPLIT_BP)
                 .containsExactly(5000, 2500, 1000, 500, 300, 200, 200, 100, 100, 100);
     }
 
     @Test
-    void hostingTakenFirstThenSplitOnThePool_REQ_048_19() {
+    void fundingTakenFirstThenSplitOnThePool_REQ_048_19() {
         CashprizeMath.Breakdown b = CashprizeMath.breakdown(10_000, 1000, CashprizeMath.DEFAULT_SPLIT_BP, 10);
         assertThat(b.totalCents()).isEqualTo(10_000);
-        assertThat(b.hostingCents()).isEqualTo(1_000);
+        assertThat(b.fundingCents()).isEqualTo(1_000);
         assertThat(b.poolCents()).isEqualTo(9_000);
         assertThat(b.shareCents()).containsExactly(4500L, 2250L, 900L, 450L, 270L, 180L, 180L, 90L, 90L, 90L);
-        assertThat(b.notDistributedCents()).isZero();
+        assertThat(b.prizesCents()).isEqualTo(9_000);
     }
 
     @Test
-    void roundsDownAtEachStepAndNeverExceedsThePool_REQ_048_06() {
-        // 1 234,57 $ at 10 %: hosting 12 345.7 → 12 345; pool 111 112.
+    void theCentsOfTheRoundingGoToTheFunding_REQ_048_06_REQ_048_19() {
+        // $1,234.57 at 10 %: 12 345.7 → 12 345, pool 111 112; the shares round down to 111 110 in all
         CashprizeMath.Breakdown b = CashprizeMath.breakdown(123_457, 1000, CashprizeMath.DEFAULT_SPLIT_BP, 10);
-        assertThat(b.hostingCents()).isEqualTo(12_345);
         assertThat(b.poolCents()).isEqualTo(111_112);
         assertThat(b.shareCents().get(0)).isEqualTo(55_556);
         assertThat(b.shareCents().get(1)).isEqualTo(27_778);
-        long sum = b.shareCents().stream().mapToLong(Long::longValue).sum();
-        assertThat(sum).isLessThanOrEqualTo(b.poolCents());
-        assertThat(b.notDistributedCents()).isEqualTo(b.poolCents() - sum);
+        assertThat(b.prizesCents()).isEqualTo(111_110);
+        assertThat(b.fundingCents()).isEqualTo(12_347);
+        assertThat(b.fundingCents() + b.prizesCents()).isEqualTo(b.totalCents());
     }
 
     @Test
-    void oneCent_REQ_048_06() {
+    void oneCentGoesToTheFunding_REQ_048_19() {
         CashprizeMath.Breakdown b = CashprizeMath.breakdown(1, 1000, CashprizeMath.DEFAULT_SPLIT_BP, 10);
-        assertThat(b.hostingCents()).isZero();
         assertThat(b.poolCents()).isEqualTo(1);
         assertThat(b.shareCents().get(0)).isZero();
-        assertThat(b.notDistributedCents()).isEqualTo(1);
+        assertThat(b.prizesCents()).isZero();
+        assertThat(b.fundingCents()).isEqualTo(1);
     }
 
     @Test
-    void zeroAndFullHostingShare_REQ_048_19() {
-        assertThat(CashprizeMath.breakdown(5_000, 0, List.of(10_000), 1).poolCents()).isEqualTo(5_000);
+    void zeroAndFullFundingShare_REQ_048_19() {
+        CashprizeMath.Breakdown none = CashprizeMath.breakdown(5_000, 0, List.of(10_000), 1);
+        assertThat(none.poolCents()).isEqualTo(5_000);
+        assertThat(none.fundingCents()).isZero();
         CashprizeMath.Breakdown all = CashprizeMath.breakdown(5_000, 10_000, List.of(10_000), 1);
-        assertThat(all.hostingCents()).isEqualTo(5_000);
+        assertThat(all.fundingCents()).isEqualTo(5_000);
         assertThat(all.poolCents()).isZero();
         assertThat(all.shareCents()).containsExactly(0L);
     }
 
     @Test
-    void splitUnder100PercentLeavesTheRestNotDistributed_REQ_048_06() {
+    void aSplitUnder100PercentLeavesTheRestToTheFunding_REQ_048_19() {
         CashprizeMath.Breakdown b = CashprizeMath.breakdown(10_000, 0, List.of(6000, 2000), 2);
         assertThat(b.shareCents()).containsExactly(6000L, 2000L);
-        assertThat(b.notDistributedCents()).isEqualTo(2000);
+        assertThat(b.fundingCents()).isEqualTo(2000);
     }
 
     @Test
-    void positionsWithNoPlayerAreNotDistributed_REQ_048_10() {
+    void positionsWithNoPlayerGoToTheFunding_REQ_048_10_REQ_048_19() {
         CashprizeMath.Breakdown b = CashprizeMath.breakdown(10_000, 0, CashprizeMath.DEFAULT_SPLIT_BP, 3);
         assertThat(b.shareCents()).hasSize(10);
-        assertThat(b.notDistributedCents()).isEqualTo(10_000 - 5000 - 2500 - 1000);
+        assertThat(b.prizesCents()).isEqualTo(5000 + 2500 + 1000);
+        assertThat(b.fundingCents()).isEqualTo(1_500);
     }
 
     @Test
     void emptyPool_REQ_048_06() {
         CashprizeMath.Breakdown b = CashprizeMath.breakdown(0, 1000, CashprizeMath.DEFAULT_SPLIT_BP, 10);
-        assertThat(b.hostingCents()).isZero();
+        assertThat(b.fundingCents()).isZero();
         assertThat(b.shareCents()).allMatch(c -> c == 0L);
-        assertThat(b.notDistributedCents()).isZero();
+        assertThat(b.prizesCents()).isZero();
     }
 
     @Test
@@ -118,12 +120,12 @@ class CashprizeMathTest {
     }
 
     @Test
-    void hostingShareBounds_REQ_048_08() {
-        assertThatCode(() -> CashprizeMath.validateHostingShare(0)).doesNotThrowAnyException();
-        assertThatCode(() -> CashprizeMath.validateHostingShare(10_000)).doesNotThrowAnyException();
-        assertThatThrownBy(() -> CashprizeMath.validateHostingShare(-1))
+    void fundingShareBounds_REQ_048_08() {
+        assertThatCode(() -> CashprizeMath.validateFundingShare(0)).doesNotThrowAnyException();
+        assertThatCode(() -> CashprizeMath.validateFundingShare(10_000)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> CashprizeMath.validateFundingShare(-1))
                 .isInstanceOf(InvalidCashprizeShareException.class);
-        assertThatThrownBy(() -> CashprizeMath.validateHostingShare(10_001))
+        assertThatThrownBy(() -> CashprizeMath.validateFundingShare(10_001))
                 .isInstanceOf(InvalidCashprizeShareException.class);
     }
 }

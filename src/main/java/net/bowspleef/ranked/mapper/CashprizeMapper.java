@@ -14,11 +14,11 @@ import java.util.Optional;
 @Mapper
 public interface CashprizeMapper {
 
-    String COLUMNS = "ranked_season_id, eligible, hosting_share_bp, frozen_at, total_cents, hosting_cents, "
+    String COLUMNS = "ranked_season_id, eligible, funding_share_bp, frozen_at, total_cents, funding_cents, "
             + "updated_at, updated_by_discord_id";
 
-    @Insert("INSERT INTO cashprize (ranked_season_id, eligible, hosting_share_bp, updated_by_discord_id) "
-            + "VALUES (#{rankedSeasonId}, #{eligible}, #{hostingShareBp}, #{updatedByDiscordId})")
+    @Insert("INSERT INTO cashprize (ranked_season_id, eligible, funding_share_bp, updated_by_discord_id) "
+            + "VALUES (#{rankedSeasonId}, #{eligible}, #{fundingShareBp}, #{updatedByDiscordId})")
     void insert(Cashprize cashprize);
 
     @Select("SELECT " + COLUMNS + " FROM cashprize WHERE ranked_season_id = #{seasonId}")
@@ -36,15 +36,15 @@ public interface CashprizeMapper {
     int updateEligible(@Param("seasonId") Long seasonId, @Param("eligible") boolean eligible,
                        @Param("actor") String actorDiscordId);
 
-    @Update("UPDATE cashprize SET hosting_share_bp = #{bp}, updated_at = NOW(), updated_by_discord_id = #{actor} "
+    @Update("UPDATE cashprize SET funding_share_bp = #{bp}, updated_at = NOW(), updated_by_discord_id = #{actor} "
             + "WHERE ranked_season_id = #{seasonId}")
-    int updateHostingShare(@Param("seasonId") Long seasonId, @Param("bp") int hostingShareBp,
+    int updateFundingShare(@Param("seasonId") Long seasonId, @Param("bp") int fundingShareBp,
                            @Param("actor") String actorDiscordId);
 
-    @Update("UPDATE cashprize SET frozen_at = NOW(), total_cents = #{total}, hosting_cents = #{hosting} "
+    @Update("UPDATE cashprize SET frozen_at = NOW(), total_cents = #{total}, funding_cents = #{funding} "
             + "WHERE ranked_season_id = #{seasonId} AND frozen_at IS NULL")
     int freeze(@Param("seasonId") Long seasonId, @Param("total") long totalCents,
-               @Param("hosting") long hostingCents);
+               @Param("funding") long fundingCents);
 
     @Select("SELECT share_bp FROM cashprize_split_share WHERE ranked_season_id = #{seasonId} ORDER BY position")
     List<Integer> findSplit(Long seasonId);

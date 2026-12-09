@@ -9,11 +9,11 @@ import java.time.OffsetDateTime;
 public class Cashprize {
     private Long rankedSeasonId;
     private boolean eligible;
-    private int hostingShareBp;
-    /** Set when the season was deactivated, with {@link #totalCents} and {@link #hostingCents} (REQ-048-10). */
+    private int fundingShareBp;
+    /** Set when the season was deactivated, with {@link #totalCents} and {@link #fundingCents} (REQ-048-10). */
     private OffsetDateTime frozenAt;
     private Long totalCents;
-    private Long hostingCents;
+    private Long fundingCents;
     private OffsetDateTime updatedAt;
     private String updatedByDiscordId;
 }

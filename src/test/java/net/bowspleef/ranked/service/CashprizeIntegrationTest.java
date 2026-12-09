@@ -92,7 +92,7 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
         Cashprize c = new Cashprize();
         c.setRankedSeasonId(seasonId);
         c.setEligible(true);
-        c.setHostingShareBp(CashprizeMath.DEFAULT_HOSTING_SHARE_BP);
+        c.setFundingShareBp(CashprizeMath.DEFAULT_FUNDING_SHARE_BP);
         c.setUpdatedByDiscordId(ADMIN);
         cashprizeMapper.insert(c);
         return c;
@@ -122,7 +122,7 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
         assertThat(first.getId()).isNotNull();
         assertThat(first.getRecordedAt()).isNotNull();
         assertThat(cashprizeMapper.findBySeasonId(seasonId)).get()
-                .satisfies(c -> assertThat(c.getHostingShareBp()).isEqualTo(1000));
+                .satisfies(c -> assertThat(c.getFundingShareBp()).isEqualTo(1000));
         assertThat(cashprizeMapper.findSplit(seasonId)).containsExactly(6000, 4000);
         assertThat(donationMapper.totalBySeason(seasonId)).isEqualTo(1750);
 
@@ -141,7 +141,7 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> donationMapper.insert(donation(seasonId, 0)))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> cashprizeMapper.updateHostingShare(seasonId, 10_001, ADMIN))
+        assertThatThrownBy(() -> cashprizeMapper.updateFundingShare(seasonId, 10_001, ADMIN))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -179,7 +179,7 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(created.eligible()).isTrue();
         assertThat(created.open()).isTrue();
-        assertThat(created.hostingShareBp()).isEqualTo(1000);
+        assertThat(created.fundingShareBp()).isEqualTo(1000);
         assertThat(created.splitBp()).containsExactly(5000, 2500, 1000, 500, 300, 200, 200, 100, 100, 100);
         assertThat(cashprizeService.getEligible()).extracting(CashprizeResponse::seasonId).contains(seasonId);
 
@@ -193,19 +193,19 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void splitAndHostingShareSetOnlyBeforeTheFirstDonation_REQ_048_16() {
+    void splitAndFundingShareSetOnlyBeforeTheFirstDonation_REQ_048_16() {
         Long seasonId = startSeason().getId();
         cashprizeService.setEligible(seasonId, true, ADMIN);
 
-        cashprizeService.setHostingShare(seasonId, 1500, ADMIN);
+        cashprizeService.setFundingShare(seasonId, 1500, ADMIN);
         CashprizeResponse split = cashprizeService.setSplit(seasonId, List.of(7000, 3000), ADMIN);
-        assertThat(split.hostingShareBp()).isEqualTo(1500);
+        assertThat(split.fundingShareBp()).isEqualTo(1500);
         assertThat(split.splitBp()).containsExactly(7000, 3000);
 
         donationMapper.insert(donation(seasonId, 100));
         assertThatThrownBy(() -> cashprizeService.setSplit(seasonId, List.of(10_000), ADMIN))
                 .isInstanceOf(CashprizeHasDonationsException.class);
-        assertThatThrownBy(() -> cashprizeService.setHostingShare(seasonId, 0, ADMIN))
+        assertThatThrownBy(() -> cashprizeService.setFundingShare(seasonId, 0, ADMIN))
                 .isInstanceOf(CashprizeHasDonationsException.class);
     }
 
@@ -329,18 +329,18 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
         assertThat(ended.open()).isFalse();
         assertThat(ended.frozenAt()).isNotNull();
         assertThat(ended.totalCents()).isEqualTo(10_000);
-        assertThat(ended.hostingCents()).isEqualTo(1_000);
+        assertThat(ended.fundingCents()).isEqualTo(1_000);
         assertThat(ended.poolCents()).isEqualTo(9_000);
         assertThat(ended.positions()).extracting(CashprizePositionResponse::amountCents)
                 .containsExactly(4500L, 2250L, 900L, 450L, 270L, 180L, 180L, 90L, 90L, 90L);
         assertThat(ended.positions()).extracting(CashprizePositionResponse::playerUuid)
                 .containsExactlyElementsOf(before.subList(0, 10));
-        assertThat(ended.notDistributedCents()).isZero();
+        assertThat(ended.prizesCents()).isEqualTo(9_000);
         assertThatThrownBy(() -> give(seasonId, null, "Late", 100, false)).isInstanceOf(CashprizeClosedException.class);
     }
 
     @Test
-    void fewerPlayersThanPositionsLeavesTheRestNotDistributed_REQ_048_10() {
+    void fewerPlayersThanPositionsLeavesTheRestToTheFunding_REQ_048_10_REQ_048_19() {
         RankedSeason season = startSeason();
         Long seasonId = season.getId();
         cashprizeService.setEligible(seasonId, true, ADMIN);
@@ -352,7 +352,8 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
         CashprizeSummaryResponse ended = cashprizeService.getSummary(seasonId);
         assertThat(ended.positions()).hasSize(10);
         assertThat(ended.positions().subList(2, 10)).allMatch(p -> p.playerUuid() == null);
-        assertThat(ended.notDistributedCents()).isEqualTo(9_000 - 4500 - 2250);
+        assertThat(ended.prizesCents()).isEqualTo(4500 + 2250);
+        assertThat(ended.fundingCents()).isEqualTo(10_000 - 4500 - 2250);
         assertThat(prizeMapper.findBySeason(seasonId)).hasSize(2);
     }
 

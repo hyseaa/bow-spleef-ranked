@@ -57,7 +57,7 @@ class CashprizeServiceTest {
         Cashprize c = new Cashprize();
         c.setRankedSeasonId(7L);
         c.setEligible(eligible);
-        c.setHostingShareBp(1000);
+        c.setFundingShareBp(1000);
         return c;
     }
 
@@ -85,17 +85,17 @@ class CashprizeServiceTest {
 
         assertThatThrownBy(() -> service.setSplit(7L, List.of(10_000), ADMIN))
                 .isInstanceOf(CashprizeHasDonationsException.class);
-        assertThatThrownBy(() -> service.setHostingShare(7L, 500, ADMIN))
+        assertThatThrownBy(() -> service.setFundingShare(7L, 500, ADMIN))
                 .isInstanceOf(CashprizeHasDonationsException.class);
         verify(cashprizeMapper, never()).insertSplitShare(any(), anyInt(), anyInt());
-        verify(cashprizeMapper, never()).updateHostingShare(any(), anyInt(), any());
+        verify(cashprizeMapper, never()).updateFundingShare(any(), anyInt(), any());
     }
 
     @Test
     void invalidSharesRefusedBeforeAnyWrite_REQ_048_08() {
         assertThatThrownBy(() -> service.setSplit(7L, List.of(9000, 2000), ADMIN))
                 .isInstanceOf(InvalidCashprizeShareException.class);
-        assertThatThrownBy(() -> service.setHostingShare(7L, 10_001, ADMIN))
+        assertThatThrownBy(() -> service.setFundingShare(7L, 10_001, ADMIN))
                 .isInstanceOf(InvalidCashprizeShareException.class);
         verify(cashprizeMapper, never()).lockBySeasonId(any());
     }

@@ -14,18 +14,18 @@ import java.util.Optional;
 @Mapper
 public interface RankedSeasonMapper {
 
-    @Insert("INSERT INTO ranked_season (name, starts_at, game_type, active, rating_algorithm) " +
-            "VALUES (#{name}, #{startsAt}, #{gameType}, #{active}, #{ratingAlgorithm})")
+    @Insert("INSERT INTO ranked_season (name, starts_at, game_type, active, rating_algorithm, planned_starts_at) " +
+            "VALUES (#{name}, #{startsAt}, #{gameType}, #{active}, #{ratingAlgorithm}, #{plannedStartsAt})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insert(RankedSeason season);
 
-    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm FROM ranked_season WHERE id = #{id}")
+    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm, planned_starts_at FROM ranked_season WHERE id = #{id}")
     Optional<RankedSeason> findById(Long id);
 
-    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm FROM ranked_season ORDER BY id DESC")
+    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm, planned_starts_at FROM ranked_season ORDER BY id DESC")
     List<RankedSeason> findAll();
 
-    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm FROM ranked_season " +
+    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm, planned_starts_at FROM ranked_season " +
             "WHERE active = TRUE AND game_type = #{gameType}")
     Optional<RankedSeason> findActiveByGameType(String gameType);
 
@@ -35,9 +35,14 @@ public interface RankedSeasonMapper {
      * the other. If a concurrent deactivation commits while this waits, the season is no longer active
      * and nothing is returned.
      */
-    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm FROM ranked_season " +
+    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm, planned_starts_at FROM ranked_season " +
             "WHERE active = TRUE AND game_type = #{gameType} FOR UPDATE")
     Optional<RankedSeason> lockActiveByGameType(String gameType);
+
+    /** Spec 069: the upcoming season of a game type (at most one, V42). */
+    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm, planned_starts_at FROM ranked_season " +
+            "WHERE game_type = #{gameType} AND starts_at IS NULL AND NOT active AND ends_at IS NULL")
+    Optional<RankedSeason> findUpcomingByGameType(String gameType);
 
     @Update("UPDATE ranked_season SET active = FALSE, ends_at = NOW() WHERE id = #{id}")
     int deactivate(Long id);
@@ -48,6 +53,6 @@ public interface RankedSeasonMapper {
     @Update("UPDATE ranked_season SET elo_dirty = FALSE WHERE id = #{id}")
     void clearEloDirty(@Param("id") Long id);
 
-    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm FROM ranked_season WHERE elo_dirty = TRUE")
+    @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm, planned_starts_at FROM ranked_season WHERE elo_dirty = TRUE")
     List<RankedSeason> findDirtySeasons();
 }

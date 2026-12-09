@@ -1,10 +1,18 @@
 package net.bowspleef.ranked.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.bowspleef.ranked.dto.CashprizeDonationCorrection;
+import net.bowspleef.ranked.dto.CashprizeDonationRequest;
+import net.bowspleef.ranked.dto.CashprizeDonationResponse;
 import net.bowspleef.ranked.dto.CashprizeResponse;
+import net.bowspleef.ranked.dto.PageResponse;
+import net.bowspleef.ranked.exception.CashprizeClosedException;
 import net.bowspleef.ranked.exception.CashprizeHasDonationsException;
 import net.bowspleef.ranked.exception.CashprizeNotFoundException;
+import net.bowspleef.ranked.exception.DonationNotFoundException;
 import net.bowspleef.ranked.exception.InvalidDonationLinkException;
 import net.bowspleef.ranked.exception.RankedSeasonNotFoundException;
 import net.bowspleef.ranked.exception.SeasonNotActiveException;
@@ -12,13 +20,17 @@ import net.bowspleef.ranked.mapper.CashprizeDonationMapper;
 import net.bowspleef.ranked.mapper.CashprizeMapper;
 import net.bowspleef.ranked.mapper.RankedSeasonMapper;
 import net.bowspleef.ranked.model.Cashprize;
+import net.bowspleef.ranked.model.CashprizeDonation;
+import net.bowspleef.ranked.model.CashprizeDonationChange;
 import net.bowspleef.ranked.model.RankedSeason;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The community cashprize of the seasons, kept as a ledger by hand (spec 048, ADR-0055): which seasons are eligible,
@@ -35,6 +47,7 @@ public class CashprizeService {
     private final CashprizeMapper cashprizeMapper;
     private final CashprizeDonationMapper donationMapper;
     private final RankedSeasonMapper rankedSeasonMapper;
+    private final ObjectMapper objectMapper;
 
     /** REQ-048-01, REQ-048-09, REQ-048-19: created on first use with the default hosting share and split. */
     @Transactional
@@ -124,6 +137,121 @@ public class CashprizeService {
         } catch (URISyntaxException e) {
             throw new InvalidDonationLinkException("A donation link is an https URL, got " + link);
         }
+    }
+
+    /** REQ-048-04, REQ-048-14, REQ-048-18: a donation the cashprize admin received, under the cashprize's lock. */
+    @Transactional
+    public CashprizeDonationResponse recordDonation(Long seasonId, CashprizeDonationRequest request) {
+        log.info("Recording a cashprize donation: seasonId={}, cents={}, member={}, anonymous={}, actor={}",
+                seasonId, request.amountCents(), request.donorDiscordId() != null, request.anonymous(),
+                request.actorDiscordId());
+        lockOpen(seasonId);
+        CashprizeDonation donation = new CashprizeDonation();
+        donation.setRankedSeasonId(seasonId);
+        donation.setDonorDiscordId(blankToNull(request.donorDiscordId()));
+        donation.setDonorName(request.donorName().strip());
+        donation.setAmountCents(request.amountCents());
+        donation.setAnonymous(request.anonymous());
+        donation.setRecordedByDiscordId(request.actorDiscordId());
+        donationMapper.insert(donation);
+        log.info("Cashprize donation recorded: id={}, seasonId={}", donation.getId(), seasonId);
+        return toResponse(donation);
+    }
+
+    /** REQ-048-12, REQ-048-17: each field left null is kept; the donation before and after is kept. */
+    @Transactional
+    public CashprizeDonationResponse correctDonation(Long donationId, CashprizeDonationCorrection correction) {
+        log.info("Correcting cashprize donation: id={}, actor={}", donationId, correction.actorDiscordId());
+        CashprizeDonation donation = activeDonation(donationId);
+        lockOpen(donation.getRankedSeasonId());
+        donation = activeDonation(donationId);
+        String before = snapshot(donation);
+        if (correction.donorName() != null) {
+            donation.setDonorName(correction.donorName().strip());
+            donation.setDonorDiscordId(blankToNull(correction.donorDiscordId()));
+        }
+        if (correction.amountCents() != null) {
+            donation.setAmountCents(correction.amountCents());
+        }
+        if (correction.anonymous() != null) {
+            donation.setAnonymous(correction.anonymous());
+        }
+        donationMapper.update(donation);
+        donationMapper.insertChange(change(donationId, CashprizeDonationChange.CORRECTED, before, snapshot(donation),
+                correction.actorDiscordId()));
+        return toResponse(donation);
+    }
+
+    /** REQ-048-12, REQ-048-17: a soft deletion, kept with the donation as it was. */
+    @Transactional
+    public void deleteDonation(Long donationId, String actorDiscordId) {
+        log.info("Deleting cashprize donation: id={}, actor={}", donationId, actorDiscordId);
+        CashprizeDonation donation = activeDonation(donationId);
+        lockOpen(donation.getRankedSeasonId());
+        donation = activeDonation(donationId);
+        donationMapper.softDelete(donationId);
+        donationMapper.insertChange(change(donationId, CashprizeDonationChange.DELETED, snapshot(donation), null,
+                actorDiscordId));
+    }
+
+    /** REQ-048-07: the donations of an eligible season, newest first. */
+    @Transactional(readOnly = true)
+    public PageResponse<CashprizeDonationResponse> getDonations(Long seasonId, int page, int size) {
+        eligibleCashprize(seasonId);
+        long total = donationMapper.countBySeason(seasonId);
+        List<CashprizeDonationResponse> content = donationMapper.findBySeason(seasonId, size, page * size).stream()
+                .map(CashprizeService::toResponse)
+                .toList();
+        return PageResponse.of(content, page, size, total);
+    }
+
+    private CashprizeDonation activeDonation(Long donationId) {
+        return donationMapper.findActiveById(donationId)
+                .orElseThrow(() -> new DonationNotFoundException("No donation " + donationId));
+    }
+
+    /** Locks an eligible cashprize open to donations (REQ-048-18). */
+    private Cashprize lockOpen(Long seasonId) {
+        Cashprize cashprize = cashprizeMapper.lockBySeasonId(seasonId)
+                .filter(Cashprize::isEligible)
+                .orElseThrow(() -> new CashprizeNotFoundException("Season " + seasonId + " is not eligible for a cashprize"));
+        if (!isOpen(cashprize, season(seasonId))) {
+            throw new CashprizeClosedException("The donations of season " + seasonId + " are closed");
+        }
+        return cashprize;
+    }
+
+    private String snapshot(CashprizeDonation donation) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("donorDiscordId", donation.getDonorDiscordId());
+        fields.put("donorName", donation.getDonorName());
+        fields.put("amountCents", donation.getAmountCents());
+        fields.put("anonymous", donation.isAnonymous());
+        try {
+            return objectMapper.writeValueAsString(fields);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Cannot write a donation as JSON", e);
+        }
+    }
+
+    private static CashprizeDonationChange change(Long donationId, String action, String before, String after,
+                                                  String actorDiscordId) {
+        CashprizeDonationChange change = new CashprizeDonationChange();
+        change.setDonationId(donationId);
+        change.setAction(action);
+        change.setBeforeJson(before);
+        change.setAfterJson(after);
+        change.setChangedByDiscordId(actorDiscordId);
+        return change;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    private static CashprizeDonationResponse toResponse(CashprizeDonation d) {
+        return new CashprizeDonationResponse(d.getId(), d.getRankedSeasonId(), d.getDonorDiscordId(), d.getDonorName(),
+                d.isAnonymous(), d.getAmountCents(), d.getRecordedAt());
     }
 
     /** The cashprize of an eligible season, or {@code CASHPRIZE_NOT_FOUND}. */

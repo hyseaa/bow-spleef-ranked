@@ -2,7 +2,13 @@ package net.bowspleef.ranked.service;
 
 import net.bowspleef.ranked.AbstractIntegrationTest;
 import net.bowspleef.ranked.client.MatchWebhookClient;
+import net.bowspleef.ranked.dto.CashprizeDonationCorrection;
+import net.bowspleef.ranked.dto.CashprizeDonationRequest;
+import net.bowspleef.ranked.dto.CashprizeDonationResponse;
 import net.bowspleef.ranked.dto.CashprizeResponse;
+import net.bowspleef.ranked.dto.PageResponse;
+import net.bowspleef.ranked.exception.CashprizeClosedException;
+import net.bowspleef.ranked.exception.DonationNotFoundException;
 import net.bowspleef.ranked.exception.CashprizeHasDonationsException;
 import net.bowspleef.ranked.exception.CashprizeNotFoundException;
 import net.bowspleef.ranked.mapper.CashprizeDonationMapper;
@@ -191,5 +197,90 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
                 .isInstanceOf(CashprizeHasDonationsException.class);
         assertThatThrownBy(() -> cashprizeService.setHostingShare(seasonId, 0, ADMIN))
                 .isInstanceOf(CashprizeHasDonationsException.class);
+    }
+
+    private CashprizeDonationResponse give(Long seasonId, String member, String name, long cents, boolean anonymous) {
+        return cashprizeService.recordDonation(seasonId,
+                new CashprizeDonationRequest(member, name, cents, anonymous, ADMIN));
+    }
+
+    @Test
+    void recordedDonationsMakeTheTotalAndAreListedNewestFirst_REQ_048_04_REQ_048_07_REQ_048_14() {
+        Long seasonId = startSeason().getId();
+        cashprizeService.setEligible(seasonId, true, ADMIN);
+
+        CashprizeDonationResponse member = give(seasonId, "222", "Alice", 1250, false);
+        CashprizeDonationResponse typed = give(seasonId, null, "  Bob  ", 500, false);
+        CashprizeDonationResponse anonymous = give(seasonId, "333", "Carol", 2000, true);
+
+        assertThat(member.donorDiscordId()).isEqualTo("222");
+        assertThat(typed.donorDiscordId()).isNull();
+        assertThat(typed.donorName()).isEqualTo("Bob");
+        assertThat(anonymous.anonymous()).isTrue();
+        assertThat(anonymous.donorName()).isEqualTo("Carol");
+        assertThat(cashprizeService.getCashprize(seasonId).totalCents()).isEqualTo(3750);
+
+        PageResponse<CashprizeDonationResponse> first = cashprizeService.getDonations(seasonId, 0, 2);
+        assertThat(first.total()).isEqualTo(3);
+        assertThat(first.totalPages()).isEqualTo(2);
+        assertThat(first.content()).extracting(CashprizeDonationResponse::id)
+                .containsExactly(anonymous.id(), typed.id());
+        assertThat(cashprizeService.getDonations(seasonId, 1, 2).content()).extracting(CashprizeDonationResponse::id)
+                .containsExactly(member.id());
+    }
+
+    @Test
+    void correctionsAndDeletionsAreKeptInTheHistory_REQ_048_12_REQ_048_17() {
+        Long seasonId = startSeason().getId();
+        cashprizeService.setEligible(seasonId, true, ADMIN);
+        CashprizeDonationResponse d = give(seasonId, "222", "Alice", 1000, false);
+
+        CashprizeDonationResponse corrected = cashprizeService.correctDonation(d.id(),
+                new CashprizeDonationCorrection(null, "Alice B", 1500L, true, ADMIN));
+        assertThat(corrected.amountCents()).isEqualTo(1500);
+        assertThat(corrected.donorName()).isEqualTo("Alice B");
+        assertThat(corrected.donorDiscordId()).isNull();
+        assertThat(corrected.anonymous()).isTrue();
+        assertThat(cashprizeService.getCashprize(seasonId).totalCents()).isEqualTo(1500);
+
+        cashprizeService.deleteDonation(d.id(), ADMIN);
+        assertThat(cashprizeService.getCashprize(seasonId).totalCents()).isZero();
+        assertThat(cashprizeService.getDonations(seasonId, 0, 10).content()).isEmpty();
+        assertThatThrownBy(() -> cashprizeService.deleteDonation(d.id(), ADMIN))
+                .isInstanceOf(DonationNotFoundException.class);
+
+        assertThat(donationMapper.findChanges(d.id())).satisfiesExactly(
+                c -> {
+                    assertThat(c.getAction()).isEqualTo("CORRECTED");
+                    assertThat(c.getBeforeJson()).contains("\"amountCents\": 1000").contains("\"donorDiscordId\": \"222\"");
+                    assertThat(c.getAfterJson()).contains("\"amountCents\": 1500");
+                    assertThat(c.getChangedByDiscordId()).isEqualTo(ADMIN);
+                },
+                c -> {
+                    assertThat(c.getAction()).isEqualTo("DELETED");
+                    assertThat(c.getBeforeJson()).contains("\"amountCents\": 1500");
+                    assertThat(c.getAfterJson()).isNull();
+                });
+    }
+
+    @Test
+    void noDonationForAnIneligibleOrEndedSeason_REQ_048_17_REQ_048_18() {
+        Long ineligible = startSeason().getId();
+        assertThatThrownBy(() -> give(ineligible, null, "Bob", 100, false))
+                .isInstanceOf(CashprizeNotFoundException.class);
+
+        RankedSeason season = startSeason();
+        cashprizeService.setEligible(season.getId(), true, ADMIN);
+        CashprizeDonationResponse d = give(season.getId(), null, "Bob", 100, false);
+        rankedSeasonMapper.deactivate(season.getId());
+
+        assertThatThrownBy(() -> give(season.getId(), null, "Bob", 100, false))
+                .isInstanceOf(CashprizeClosedException.class);
+        assertThatThrownBy(() -> cashprizeService.correctDonation(d.id(),
+                new CashprizeDonationCorrection(null, null, 200L, null, ADMIN)))
+                .isInstanceOf(CashprizeClosedException.class);
+        assertThatThrownBy(() -> cashprizeService.deleteDonation(d.id(), ADMIN))
+                .isInstanceOf(CashprizeClosedException.class);
+        assertThat(cashprizeService.getCashprize(season.getId()).totalCents()).isEqualTo(100);
     }
 }

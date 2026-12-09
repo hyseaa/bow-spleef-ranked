@@ -1,7 +1,6 @@
 package net.bowspleef.ranked.client;
 
 import net.bowspleef.ranked.config.WebhookProperties;
-import net.bowspleef.ranked.dto.DuelCancelledPayload;
 import net.bowspleef.ranked.dto.MatchResponse;
 import net.bowspleef.ranked.dto.MatchWebhookPayload;
 import net.bowspleef.ranked.dto.RankSnapshotPayload;
@@ -141,40 +140,6 @@ class MatchWebhookClientTest {
 
         client(true).notifyRanksUpdated(ranks());
 
-        server.verify();
-    }
-
-    @Test
-    void duelCancelledIsSentWithItsEventDuelAndReason_REQ_003_10() {
-        server.expect(requestTo(URL)).andExpect(method(POST)).andExpect(header("Authorization", "Bearer secret"))
-                .andExpect(jsonPath("$.event").value("DUEL_CANCELLED"))
-                .andExpect(jsonPath("$.duelId").value(894))
-                .andExpect(jsonPath("$.reason").value("AGREEMENT"))
-                .andRespond(withSuccess());
-
-        client(true).notifyDuelCancelled(new DuelCancelledPayload(894L, "AGREEMENT"));
-
-        server.verify();
-    }
-
-    @Test
-    void duelCancelledIsNotSentBeforeCommitNorAfterARollback_REQ_003_10() {
-        TransactionSynchronizationManager.initSynchronization();
-
-        client(true).notifyDuelCancelled(new DuelCancelledPayload(894L, "AGREEMENT"));
-        assertThat(executed).as("nothing before the commit").isEmpty();
-        TransactionSynchronizationManager.getSynchronizations()
-                .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
-
-        assertThat(executed).isEmpty();
-        server.verify();
-    }
-
-    @Test
-    void duelCancelledIsNotSentWhenTheWebhookIsDisabled_REQ_003_10() {
-        client(false).notifyDuelCancelled(new DuelCancelledPayload(894L, "AGREEMENT"));
-
-        assertThat(executed).isEmpty();
         server.verify();
     }
 

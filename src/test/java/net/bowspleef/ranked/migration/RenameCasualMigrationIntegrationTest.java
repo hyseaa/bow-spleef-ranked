@@ -53,7 +53,7 @@ class RenameCasualMigrationIntegrationTest {
                     + "VALUES ('" + P2 + "', '" + P1 + "', 'bowspleef_duel_ranked', 'PENDING', NOW() + INTERVAL '1 day')");
         }
 
-        flyway(db, null).migrate();
+        flyway(db, "30").migrate(); // V43 (spec 070) drops queue and duel_challenge: stop at V30
 
         assertThat(text(db, "SELECT string_agg(id || ':' || game_type, ',' ORDER BY id) FROM match"))
                 .isEqualTo("1:" + NEW + ",2:" + NEW + ",3:bowspleef_duel_ranked");
@@ -76,7 +76,7 @@ class RenameCasualMigrationIntegrationTest {
             st.execute("INSERT INTO game_types (name, display_name, ranked) VALUES ('bowspleef_duel_ranked', 'Ranked', TRUE)");
         }
 
-        flyway(db, null).migrate();
+        flyway(db, "30").migrate(); // V43 (spec 070) drops queue and duel_challenge: stop at V30
 
         assertThat(text(db, "SELECT COUNT(*) FROM game_types WHERE name = '" + OLD + "'")).isEqualTo("0");
         assertThat(text(db, "SELECT display_name || '|' || ranked || '|' || team_size FROM game_types WHERE name = '" + NEW + "'"))
@@ -95,7 +95,7 @@ class RenameCasualMigrationIntegrationTest {
             st.execute("INSERT INTO match (game_type, source) VALUES ('bowspleef_duel_ranked', 'discord_bot')");
         }
 
-        flyway(db, null).migrate();
+        flyway(db, "30").migrate(); // V43 (spec 070) drops queue and duel_challenge: stop at V30
 
         assertThat(text(db, "SELECT string_agg(name, ',') FROM game_types")).isEqualTo("bowspleef_duel_ranked");
         assertThat(text(db, "SELECT COUNT(*) FROM match")).isEqualTo("1");
@@ -111,7 +111,7 @@ class RenameCasualMigrationIntegrationTest {
             st.execute("INSERT INTO match (game_type, source) VALUES ('" + OLD + "', 'discord_bot')");
         }
 
-        flyway(db, null).migrate();
+        flyway(db, "30").migrate(); // V43 (spec 070) drops queue and duel_challenge: stop at V30
 
         assertThat(text(db, "SELECT display_name FROM game_types WHERE name = '" + NEW + "'")).isEqualTo("Made by an admin");
         assertThat(text(db, "SELECT game_type FROM match WHERE id = 1")).isEqualTo(NEW);

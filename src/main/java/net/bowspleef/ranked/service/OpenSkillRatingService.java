@@ -161,7 +161,7 @@ public class OpenSkillRatingService implements RatingEngine {
         return result;
     }
 
-    /** Displayed integer rating derived from the ordinal mu - 3*sigma (leaderboards, queue, rank titles). */
+    /** Displayed integer rating derived from the ordinal mu - 3*sigma (leaderboards, rank titles). */
     public int displayedElo(double mu, double sigma) {
         double ordinal = mu - 3.0 * sigma;
         long displayed = Math.round(props.startingElo() + props.ordinalScale() * ordinal);

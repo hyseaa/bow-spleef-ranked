@@ -81,15 +81,11 @@ public class MatchService {
     private final MatchWebhookClient matchWebhookClient;
 
     /**
-     * Records a match with no idempotency key: a repeated call inserts a new match every time. The only
-     * caller, {@code DuelChallengeService#confirmScores}, guarantees at most one call per duel challenge
-     * via a compare-and-swap claim on the challenge's status. A caller that can be retried must use
-     * {@link #recordMatch} with an idempotency key.
+     * Records a match with no idempotency key: a repeated call inserts a new match every time. Its caller in
+     * production, the bot's duel confirmation, was removed by spec 070; the tests use it to record matches. A caller
+     * that can be retried must use {@link #recordMatch} with an idempotency key.
      */
-    // NoActiveRankedSeasonException is thrown before anything is written (only reads and locks have happened), so
-    // it must not mark the surrounding transaction rollback-only: a duel confirmation commits its own cancellation
-    // when it hits it (spec 003). Keep that check before any write.
-    @Transactional(noRollbackFor = NoActiveRankedSeasonException.class)
+    @Transactional
     public MatchResponse createMatch(CreateMatchRequest request) {
         return recordMatch(request, null).match();
     }

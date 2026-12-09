@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
  * How the matches of a source are recorded (spec 033, ADR-0033); stored in source.kind as its lower-case value.
  */
 public enum SourceKind {
-    /** A duel reported and confirmed in Discord through the bot, wherever it was played. */
+    /** A duel reported and confirmed in Discord through the bot, wherever it was played (until spec 070 removed it). */
     BOT("bot"),
     /** A game sent by the plugin of a custom server. */
     CUSTOM_SERVER("custom_server");

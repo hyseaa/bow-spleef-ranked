@@ -1,7 +1,6 @@
 package net.bowspleef.ranked.client;
 
 import net.bowspleef.ranked.config.WebhookProperties;
-import net.bowspleef.ranked.dto.DuelCancelledPayload;
 import net.bowspleef.ranked.dto.MatchWebhookPayload;
 import net.bowspleef.ranked.dto.RankSnapshotPayload;
 import net.bowspleef.ranked.dto.ReplayAddedPayload;
@@ -79,13 +78,6 @@ public class MatchWebhookClient {
             return;
         }
         afterCommit(() -> post(payload, "Ranks-updated webhook failed: seasonId=" + payload.seasonId()));
-    }
-
-    public void notifyDuelCancelled(DuelCancelledPayload payload) {
-        if (!properties.enabled()) {
-            return;
-        }
-        afterCommit(() -> post(payload, "Duel-cancelled webhook failed: duelId=" + payload.duelId()));
     }
 
     public void notifySeasonDeactivated(SeasonDeactivatedPayload payload) {

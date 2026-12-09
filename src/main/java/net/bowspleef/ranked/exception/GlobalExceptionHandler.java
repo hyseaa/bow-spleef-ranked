@@ -103,36 +103,6 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_ENTITY, "MATCH_NOT_CANCELLABLE", ex.getMessage());
     }
 
-    @ExceptionHandler(DuelChallengeNotFoundException.class)
-    public ProblemDetail handleDuelChallengeNotFound(DuelChallengeNotFoundException ex) {
-        return problem(HttpStatus.NOT_FOUND, "DUEL_CHALLENGE_NOT_FOUND", ex.getMessage());
-    }
-
-    @ExceptionHandler(DuelChallengeNotPendingException.class)
-    public ProblemDetail handleDuelChallengeNotPending(DuelChallengeNotPendingException ex) {
-        return problem(HttpStatus.CONFLICT, "DUEL_CHALLENGE_NOT_PENDING", ex.getMessage());
-    }
-
-    @ExceptionHandler(DuelAlreadyOpenException.class)
-    public ProblemDetail handleDuelAlreadyOpen(DuelAlreadyOpenException ex) {
-        return problem(HttpStatus.CONFLICT, "DUEL_ALREADY_OPEN", ex.getMessage());
-    }
-
-    @ExceptionHandler(DuelCancelNeedsAgreementException.class)
-    public ProblemDetail handleDuelCancelNeedsAgreement(DuelCancelNeedsAgreementException ex) {
-        return problem(HttpStatus.CONFLICT, "DUEL_CANCEL_NEEDS_AGREEMENT", ex.getMessage());
-    }
-
-    @ExceptionHandler(DuelCancelAlreadyRequestedException.class)
-    public ProblemDetail handleDuelCancelAlreadyRequested(DuelCancelAlreadyRequestedException ex) {
-        return problem(HttpStatus.CONFLICT, "DUEL_CANCEL_ALREADY_REQUESTED", ex.getMessage());
-    }
-
-    @ExceptionHandler(DuelChallengeForbiddenException.class)
-    public ProblemDetail handleDuelChallengeForbidden(DuelChallengeForbiddenException ex) {
-        return problem(HttpStatus.FORBIDDEN, "DUEL_CHALLENGE_FORBIDDEN", ex.getMessage());
-    }
-
     @ExceptionHandler(InvalidTeamSizeException.class)
     public ProblemDetail handleInvalidTeamSize(InvalidTeamSizeException ex) {
         return problem(HttpStatus.BAD_REQUEST, "INVALID_TEAM_SIZE", ex.getMessage());
@@ -143,11 +113,6 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", ex.getMessage());
     }
 
-    @ExceptionHandler(QueueTeamGameTypeException.class)
-    public ProblemDetail handleQueueTeamGameType(QueueTeamGameTypeException ex) {
-        return problem(HttpStatus.BAD_REQUEST, "QUEUE_TEAM_GAME_TYPE_NOT_SUPPORTED", ex.getMessage());
-    }
-
     @ExceptionHandler(DuplicatePlayerInMatchException.class)
     public ProblemDetail handleDuplicatePlayer(DuplicatePlayerInMatchException ex) {
         return problem(HttpStatus.BAD_REQUEST, "DUPLICATE_PLAYER", ex.getMessage());
@@ -156,36 +121,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IdempotencyKeyReusedException.class)
     public ProblemDetail handleIdempotencyKeyReused(IdempotencyKeyReusedException ex) {
         return problem(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", ex.getMessage());
-    }
-
-    @ExceptionHandler(PartyNotFoundException.class)
-    public ProblemDetail handlePartyNotFound(PartyNotFoundException ex) {
-        return problem(HttpStatus.NOT_FOUND, "PARTY_NOT_FOUND", ex.getMessage());
-    }
-
-    @ExceptionHandler(PartyInviteNotFoundException.class)
-    public ProblemDetail handlePartyInviteNotFound(PartyInviteNotFoundException ex) {
-        return problem(HttpStatus.NOT_FOUND, "PARTY_INVITE_NOT_FOUND", ex.getMessage());
-    }
-
-    @ExceptionHandler(PartyForbiddenException.class)
-    public ProblemDetail handlePartyForbidden(PartyForbiddenException ex) {
-        return problem(HttpStatus.FORBIDDEN, "PARTY_FORBIDDEN", ex.getMessage());
-    }
-
-    @ExceptionHandler(AlreadyInPartyException.class)
-    public ProblemDetail handleAlreadyInParty(AlreadyInPartyException ex) {
-        return problem(HttpStatus.CONFLICT, "ALREADY_IN_PARTY", ex.getMessage());
-    }
-
-    @ExceptionHandler(PlayerNotInPartyException.class)
-    public ProblemDetail handlePlayerNotInParty(PlayerNotInPartyException ex) {
-        return problem(HttpStatus.CONFLICT, "NOT_IN_PARTY", ex.getMessage());
-    }
-
-    @ExceptionHandler(PartyFullException.class)
-    public ProblemDetail handlePartyFull(PartyFullException ex) {
-        return problem(HttpStatus.CONFLICT, "PARTY_FULL", ex.getMessage());
     }
 
     @ExceptionHandler(ReplayAlreadyExistsException.class)

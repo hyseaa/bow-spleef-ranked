@@ -5,7 +5,13 @@ import net.bowspleef.ranked.client.MatchWebhookClient;
 import net.bowspleef.ranked.dto.CashprizeDonationCorrection;
 import net.bowspleef.ranked.dto.CashprizeDonationRequest;
 import net.bowspleef.ranked.dto.CashprizeDonationResponse;
+import net.bowspleef.ranked.dto.CashprizePositionResponse;
 import net.bowspleef.ranked.dto.CashprizeResponse;
+import net.bowspleef.ranked.dto.CashprizeSummaryResponse;
+import net.bowspleef.ranked.dto.CreateMatchRequest;
+import net.bowspleef.ranked.dto.MatchResponse;
+import net.bowspleef.ranked.dto.TeamRequest;
+import net.bowspleef.ranked.exception.PrizeNotFoundException;
 import net.bowspleef.ranked.dto.PageResponse;
 import net.bowspleef.ranked.exception.CashprizeClosedException;
 import net.bowspleef.ranked.exception.DonationNotFoundException;
@@ -47,6 +53,10 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private CashprizeService cashprizeService;
+    @Autowired
+    private RankedSeasonService rankedSeasonService;
+    @Autowired
+    private MatchService matchService;
     @Autowired
     private CashprizeMapper cashprizeMapper;
     @Autowired
@@ -282,5 +292,142 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
         assertThatThrownBy(() -> cashprizeService.deleteDonation(d.id(), ADMIN))
                 .isInstanceOf(CashprizeClosedException.class);
         assertThat(cashprizeService.getCashprize(season.getId()).totalCents()).isEqualTo(100);
+    }
+
+    /** Records a 1-0 match: the winner gains Elo, so a chain of wins orders the leaderboard. */
+    private MatchResponse play(String gameType, UUID winner, UUID loser) {
+        return matchService.recordMatch(new CreateMatchRequest(gameType, "hysea-server",
+                List.of(new TeamRequest(1, List.of(winner)), new TeamRequest(0, List.of(loser))), null), null).match();
+    }
+
+    /** The UUIDs of the season's Elo leaderboard, best first, as {@code /hy-leaderboard} orders them. */
+    private List<UUID> leaderboard(Long seasonId) {
+        return jdbc.queryForList("SELECT player_uuid FROM player_season_elo WHERE ranked_season_id = ? "
+                + "ORDER BY elo DESC, player_uuid ASC", UUID.class, seasonId);
+    }
+
+    @Test
+    void deactivationFreezesTheTop10WithTheirAmounts_REQ_048_10_REQ_048_06() {
+        RankedSeason season = startSeason();
+        Long seasonId = season.getId();
+        cashprizeService.setEligible(seasonId, true, ADMIN);
+        for (int i = 0; i < 6; i++) {
+            play(season.getGameType(), UUID.randomUUID(), UUID.randomUUID());
+        }
+        give(seasonId, null, "Bob", 10_000, false);
+
+        CashprizeSummaryResponse running = cashprizeService.getSummary(seasonId);
+        assertThat(running.open()).isTrue();
+        assertThat(running.frozenAt()).isNull();
+        List<UUID> before = leaderboard(seasonId);
+        assertThat(running.positions()).extracting(CashprizePositionResponse::playerUuid)
+                .containsExactlyElementsOf(before.subList(0, 10));
+
+        rankedSeasonService.deactivateSeason(seasonId);
+
+        CashprizeSummaryResponse ended = cashprizeService.getSummary(seasonId);
+        assertThat(ended.open()).isFalse();
+        assertThat(ended.frozenAt()).isNotNull();
+        assertThat(ended.totalCents()).isEqualTo(10_000);
+        assertThat(ended.hostingCents()).isEqualTo(1_000);
+        assertThat(ended.poolCents()).isEqualTo(9_000);
+        assertThat(ended.positions()).extracting(CashprizePositionResponse::amountCents)
+                .containsExactly(4500L, 2250L, 900L, 450L, 270L, 180L, 180L, 90L, 90L, 90L);
+        assertThat(ended.positions()).extracting(CashprizePositionResponse::playerUuid)
+                .containsExactlyElementsOf(before.subList(0, 10));
+        assertThat(ended.notDistributedCents()).isZero();
+        assertThatThrownBy(() -> give(seasonId, null, "Late", 100, false)).isInstanceOf(CashprizeClosedException.class);
+    }
+
+    @Test
+    void fewerPlayersThanPositionsLeavesTheRestNotDistributed_REQ_048_10() {
+        RankedSeason season = startSeason();
+        Long seasonId = season.getId();
+        cashprizeService.setEligible(seasonId, true, ADMIN);
+        play(season.getGameType(), UUID.randomUUID(), UUID.randomUUID());
+        give(seasonId, null, "Bob", 10_000, false);
+
+        rankedSeasonService.deactivateSeason(seasonId);
+
+        CashprizeSummaryResponse ended = cashprizeService.getSummary(seasonId);
+        assertThat(ended.positions()).hasSize(10);
+        assertThat(ended.positions().subList(2, 10)).allMatch(p -> p.playerUuid() == null);
+        assertThat(ended.notDistributedCents()).isEqualTo(9_000 - 4500 - 2250);
+        assertThat(prizeMapper.findBySeason(seasonId)).hasSize(2);
+    }
+
+    @Test
+    void aStaleSeasonIsRecomputedBeforeTheFreeze_REQ_048_10() {
+        RankedSeason season = startSeason();
+        Long seasonId = season.getId();
+        cashprizeService.setEligible(seasonId, true, ADMIN);
+        UUID alice = UUID.randomUUID();
+        UUID bob = UUID.randomUUID();
+        play(season.getGameType(), alice, bob);
+        MatchResponse toCancel = play(season.getGameType(), alice, bob);
+        play(season.getGameType(), bob, alice);
+        play(season.getGameType(), bob, alice);
+        // Alice won 2, Bob won 2; cancelling one of Alice's wins leaves Bob first once recomputed.
+        matchService.cancelMatch(toCancel.id());
+        assertThat(rankedSeasonMapper.findById(seasonId)).get().satisfies(s -> assertThat(s.isEloDirty()).isTrue());
+
+        rankedSeasonService.deactivateSeason(seasonId);
+
+        assertThat(rankedSeasonMapper.findById(seasonId)).get().satisfies(s -> assertThat(s.isEloDirty()).isFalse());
+        assertThat(prizeMapper.findBySeason(seasonId)).extracting(CashprizePrize::getPlayerUuid)
+                .containsExactlyElementsOf(leaderboard(seasonId));
+        assertThat(prizeMapper.findBySeason(seasonId).get(0).getPlayerUuid()).isEqualTo(bob);
+    }
+
+    @Test
+    void theFrozenPrizesDoNotMoveAfterwards_REQ_048_10() {
+        RankedSeason season = startSeason();
+        Long seasonId = season.getId();
+        cashprizeService.setEligible(seasonId, true, ADMIN);
+        UUID alice = UUID.randomUUID();
+        UUID bob = UUID.randomUUID();
+        MatchResponse match = play(season.getGameType(), alice, bob);
+        rankedSeasonService.deactivateSeason(seasonId);
+
+        matchService.cancelMatch(match.id());
+        cashprizeService.freezeIfEligible(seasonId);
+
+        assertThat(prizeMapper.findBySeason(seasonId)).extracting(CashprizePrize::getPlayerUuid)
+                .containsExactly(alice, bob);
+    }
+
+    @Test
+    void anIneligibleSeasonIsNotFrozen_REQ_048_10() {
+        RankedSeason season = startSeason();
+        cashprizeService.setEligible(season.getId(), true, ADMIN);
+        cashprizeService.setEligible(season.getId(), false, ADMIN);
+
+        rankedSeasonService.deactivateSeason(season.getId());
+
+        assertThat(cashprizeMapper.findBySeasonId(season.getId())).get()
+                .satisfies(c -> assertThat(c.getFrozenAt()).isNull());
+    }
+
+    @Test
+    void aFrozenPrizeIsMarkedPaidOnce_REQ_048_13() {
+        RankedSeason season = startSeason();
+        Long seasonId = season.getId();
+        cashprizeService.setEligible(seasonId, true, ADMIN);
+        UUID alice = UUID.randomUUID();
+        play(season.getGameType(), alice, UUID.randomUUID());
+        give(seasonId, "222", "Alice", 2_000, false);
+        assertThatThrownBy(() -> cashprizeService.markPaid(seasonId, 1, ADMIN))
+                .isInstanceOf(PrizeNotFoundException.class);
+
+        rankedSeasonService.deactivateSeason(seasonId);
+        CashprizePositionResponse paid = cashprizeService.markPaid(seasonId, 1, ADMIN);
+
+        assertThat(paid.playerUuid()).isEqualTo(alice);
+        assertThat(paid.amountCents()).isEqualTo(900);
+        assertThat(paid.paidAt()).isNotNull();
+        assertThat(cashprizeService.markPaid(seasonId, 1, ADMIN).paidAt()).isEqualTo(paid.paidAt());
+        assertThat(cashprizeService.getSummary(seasonId).positions().get(0).paidAt()).isEqualTo(paid.paidAt());
+        assertThatThrownBy(() -> cashprizeService.markPaid(seasonId, 5, ADMIN))
+                .isInstanceOf(PrizeNotFoundException.class);
     }
 }

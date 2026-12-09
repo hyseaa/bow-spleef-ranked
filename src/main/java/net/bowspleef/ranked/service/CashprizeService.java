@@ -7,30 +7,41 @@ import lombok.extern.slf4j.Slf4j;
 import net.bowspleef.ranked.dto.CashprizeDonationCorrection;
 import net.bowspleef.ranked.dto.CashprizeDonationRequest;
 import net.bowspleef.ranked.dto.CashprizeDonationResponse;
+import net.bowspleef.ranked.dto.CashprizePositionResponse;
 import net.bowspleef.ranked.dto.CashprizeResponse;
+import net.bowspleef.ranked.dto.CashprizeSummaryResponse;
+import net.bowspleef.ranked.dto.LeaderboardRow;
 import net.bowspleef.ranked.dto.PageResponse;
 import net.bowspleef.ranked.exception.CashprizeClosedException;
 import net.bowspleef.ranked.exception.CashprizeHasDonationsException;
 import net.bowspleef.ranked.exception.CashprizeNotFoundException;
 import net.bowspleef.ranked.exception.DonationNotFoundException;
 import net.bowspleef.ranked.exception.InvalidDonationLinkException;
+import net.bowspleef.ranked.exception.PrizeNotFoundException;
 import net.bowspleef.ranked.exception.RankedSeasonNotFoundException;
 import net.bowspleef.ranked.exception.SeasonNotActiveException;
 import net.bowspleef.ranked.mapper.CashprizeDonationMapper;
 import net.bowspleef.ranked.mapper.CashprizeMapper;
+import net.bowspleef.ranked.mapper.CashprizePrizeMapper;
+import net.bowspleef.ranked.mapper.EloMapper;
 import net.bowspleef.ranked.mapper.RankedSeasonMapper;
 import net.bowspleef.ranked.model.Cashprize;
 import net.bowspleef.ranked.model.CashprizeDonation;
 import net.bowspleef.ranked.model.CashprizeDonationChange;
+import net.bowspleef.ranked.model.CashprizePrize;
 import net.bowspleef.ranked.model.RankedSeason;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * The community cashprize of the seasons, kept as a ledger by hand (spec 048, ADR-0055): which seasons are eligible,
@@ -48,6 +59,10 @@ public class CashprizeService {
     private final CashprizeDonationMapper donationMapper;
     private final RankedSeasonMapper rankedSeasonMapper;
     private final ObjectMapper objectMapper;
+    private final CashprizePrizeMapper prizeMapper;
+    private final EloMapper eloMapper;
+    private final EloRecomputeService eloRecomputeService;
+    private final UsernameCache usernameCache;
 
     /** REQ-048-01, REQ-048-09, REQ-048-19: created on first use with the default hosting share and split. */
     @Transactional
@@ -137,6 +152,95 @@ public class CashprizeService {
         } catch (URISyntaxException e) {
             throw new InvalidDonationLinkException("A donation link is an https URL, got " + link);
         }
+    }
+
+    /**
+     * REQ-048-10: called in the deactivation of a season, after it was made inactive. An eligible cashprize not yet
+     * frozen gets its total, its hosting share's amount and one prize per position of the split that has a player,
+     * in the Elo leaderboard's order ({@code /hy-leaderboard}); a season whose Elo is stale is recomputed first.
+     */
+    @Transactional
+    public void freezeIfEligible(Long seasonId) {
+        Optional<Cashprize> locked = cashprizeMapper.lockBySeasonId(seasonId);
+        if (locked.isEmpty() || !locked.get().isEligible() || locked.get().getFrozenAt() != null) {
+            return;
+        }
+        Cashprize cashprize = locked.get();
+        if (season(seasonId).isEloDirty()) {
+            log.info("Recomputing season {} before freezing its cashprize", seasonId);
+            eloRecomputeService.recomputeSeasonElo(seasonId);
+        }
+        long total = donationMapper.totalBySeason(seasonId);
+        List<Integer> split = cashprizeMapper.findSplit(seasonId);
+        List<LeaderboardRow> top = eloMapper.findLeaderboard(seasonId, split.size(), 0);
+        CashprizeMath.Breakdown breakdown = CashprizeMath.breakdown(total, cashprize.getHostingShareBp(), split, top.size());
+        for (int i = 0; i < top.size(); i++) {
+            CashprizePrize prize = new CashprizePrize();
+            prize.setRankedSeasonId(seasonId);
+            prize.setPosition(i + 1);
+            prize.setPlayerUuid(top.get(i).getUuid());
+            prize.setShareBp(split.get(i));
+            prize.setAmountCents(breakdown.shareCents().get(i));
+            prizeMapper.insert(prize);
+        }
+        cashprizeMapper.freeze(seasonId, total, breakdown.hostingCents());
+        log.info("Cashprize frozen: seasonId={}, totalCents={}, hostingCents={}, prizes={}",
+                seasonId, total, breakdown.hostingCents(), top.size());
+    }
+
+    /**
+     * REQ-048-06, REQ-048-13: the figures of an eligible season and each position of its split, with today's
+     * holder while it runs, the frozen player and whether paid once it ended.
+     */
+    @Transactional(readOnly = true)
+    public CashprizeSummaryResponse getSummary(Long seasonId) {
+        Cashprize cashprize = eligibleCashprize(seasonId);
+        RankedSeason season = season(seasonId);
+        List<Integer> split = cashprizeMapper.findSplit(seasonId);
+        List<CashprizePositionResponse> positions = new ArrayList<>();
+        CashprizeMath.Breakdown breakdown;
+        if (cashprize.getFrozenAt() != null) {
+            List<CashprizePrize> prizes = prizeMapper.findBySeason(seasonId);
+            breakdown = CashprizeMath.breakdown(cashprize.getTotalCents(), cashprize.getHostingShareBp(), split,
+                    prizes.size());
+            for (int i = 0; i < split.size(); i++) {
+                CashprizePrize prize = i < prizes.size() ? prizes.get(i) : null;
+                positions.add(position(i, split, breakdown, prize == null ? null : prize.getPlayerUuid(),
+                        prize == null ? null : prize.getPaidAt()));
+            }
+        } else {
+            List<LeaderboardRow> top = eloMapper.findLeaderboard(seasonId, split.size(), 0);
+            breakdown = CashprizeMath.breakdown(donationMapper.totalBySeason(seasonId), cashprize.getHostingShareBp(),
+                    split, top.size());
+            for (int i = 0; i < split.size(); i++) {
+                positions.add(position(i, split, breakdown, i < top.size() ? top.get(i).getUuid() : null, null));
+            }
+        }
+        return new CashprizeSummaryResponse(seasonId, season.getName(), isOpen(cashprize, season),
+                cashprize.getFrozenAt(), breakdown.totalCents(), cashprize.getHostingShareBp(),
+                breakdown.hostingCents(), breakdown.poolCents(), breakdown.notDistributedCents(), positions);
+    }
+
+    /** REQ-048-13: a frozen prize marked paid, once; the system never sends the money. */
+    @Transactional
+    public CashprizePositionResponse markPaid(Long seasonId, int position, String actorDiscordId) {
+        log.info("Marking a cashprize prize paid: seasonId={}, position={}, actor={}", seasonId, position, actorDiscordId);
+        eligibleCashprize(seasonId);
+        if (prizeMapper.markPaid(seasonId, position, actorDiscordId) == 0) {
+            throw new PrizeNotFoundException("Season " + seasonId + " has no frozen prize at position " + position);
+        }
+        CashprizePrize prize = prizeMapper.findBySeason(seasonId).stream()
+                .filter(p -> p.getPosition() == position)
+                .findFirst()
+                .orElseThrow();
+        return new CashprizePositionResponse(position, prize.getShareBp(), prize.getAmountCents(),
+                prize.getPlayerUuid(), usernameCache.get(prize.getPlayerUuid()), prize.getPaidAt());
+    }
+
+    private CashprizePositionResponse position(int index, List<Integer> split, CashprizeMath.Breakdown breakdown,
+                                               UUID player, OffsetDateTime paidAt) {
+        return new CashprizePositionResponse(index + 1, split.get(index), breakdown.shareCents().get(index), player,
+                player == null ? null : usernameCache.get(player), paidAt);
     }
 
     /** REQ-048-04, REQ-048-14, REQ-048-18: a donation the cashprize admin received, under the cashprize's lock. */

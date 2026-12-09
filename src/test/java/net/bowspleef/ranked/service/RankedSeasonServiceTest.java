@@ -34,6 +34,8 @@ class RankedSeasonServiceTest {
     private RankedSeasonMapper rankedSeasonMapper;
     @Mock
     private MatchWebhookClient matchWebhookClient;
+    @Mock
+    private CashprizeService cashprizeService;
 
     @InjectMocks
     private RankedSeasonService rankedSeasonService;
@@ -72,6 +74,7 @@ class RankedSeasonServiceTest {
 
         rankedSeasonService.deactivateSeason(1L);
 
+        verify(cashprizeService).freezeIfEligible(1L);
         ArgumentCaptor<SeasonDeactivatedPayload> payload = ArgumentCaptor.forClass(SeasonDeactivatedPayload.class);
         verify(matchWebhookClient, times(1)).notifySeasonDeactivated(payload.capture());
         assertThat(payload.getValue().event()).isEqualTo("SEASON_DEACTIVATED");
@@ -91,6 +94,8 @@ class RankedSeasonServiceTest {
         rankedSeasonService.deactivateSeason(1L);
 
         verifyNoInteractions(matchWebhookClient);
+        // REQ-048-10: only the deactivation of an active season freezes its cashprize
+        verifyNoInteractions(cashprizeService);
     }
 
     @Test

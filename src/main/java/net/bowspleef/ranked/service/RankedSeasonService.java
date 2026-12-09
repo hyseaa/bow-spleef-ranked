@@ -25,6 +25,7 @@ public class RankedSeasonService {
 
     private final RankedSeasonMapper rankedSeasonMapper;
     private final MatchWebhookClient matchWebhookClient;
+    private final CashprizeService cashprizeService;
 
     @Transactional
     public RankedSeasonResponse createSeason(RankedSeasonRequest request) {
@@ -63,6 +64,8 @@ public class RankedSeasonService {
                 .orElseThrow(() -> new RankedSeasonNotFoundException(id));
         log.info("Ranked season deactivated: id={}", id);
         if (before.isActive()) {
+            // Spec 048, REQ-048-10: an eligible cashprize is frozen in the same transaction.
+            cashprizeService.freezeIfEligible(id);
             matchWebhookClient.notifySeasonDeactivated(new SeasonDeactivatedPayload(id, before.getGameType()));
         }
         return response;

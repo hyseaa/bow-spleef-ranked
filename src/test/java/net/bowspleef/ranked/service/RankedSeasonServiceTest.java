@@ -34,6 +34,8 @@ class RankedSeasonServiceTest {
     private RankedSeasonMapper rankedSeasonMapper;
     @Mock
     private MatchWebhookClient matchWebhookClient;
+    @Mock
+    private CashprizeService cashprizeService;
 
     @InjectMocks
     private RankedSeasonService rankedSeasonService;
@@ -72,6 +74,7 @@ class RankedSeasonServiceTest {
 
         rankedSeasonService.deactivateSeason(1L);
 
+        verify(cashprizeService).freezeIfEligible(1L);
         ArgumentCaptor<SeasonDeactivatedPayload> payload = ArgumentCaptor.forClass(SeasonDeactivatedPayload.class);
         verify(matchWebhookClient, times(1)).notifySeasonDeactivated(payload.capture());
         assertThat(payload.getValue().event()).isEqualTo("SEASON_DEACTIVATED");
@@ -91,6 +94,8 @@ class RankedSeasonServiceTest {
         rankedSeasonService.deactivateSeason(1L);
 
         verifyNoInteractions(matchWebhookClient);
+        // REQ-048-10: only the deactivation of an active season freezes its cashprize
+        verifyNoInteractions(cashprizeService);
     }
 
     @Test
@@ -122,6 +127,9 @@ class RankedSeasonServiceTest {
         season.setGameType("bowspleef_1v1");
         season.setActive(active);
         season.setRatingAlgorithm(algorithm);
+        // a season that is not active has ended (an upcoming one has no start date, spec 069)
+        season.setStartsAt(java.time.OffsetDateTime.parse("2026-07-16T20:00:00Z"));
+        season.setEndsAt(active ? null : java.time.OffsetDateTime.parse("2026-10-16T20:00:00Z"));
         return season;
     }
 }

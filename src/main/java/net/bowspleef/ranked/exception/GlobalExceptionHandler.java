@@ -63,6 +63,16 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, "ACTIVE_SEASON_ALREADY_EXISTS", ex.getMessage());
     }
 
+    @ExceptionHandler(UpcomingSeasonAlreadyExistsException.class)
+    public ProblemDetail handleUpcomingSeasonAlreadyExists(UpcomingSeasonAlreadyExistsException ex) {
+        return problem(HttpStatus.CONFLICT, "UPCOMING_SEASON_ALREADY_EXISTS", ex.getMessage());
+    }
+
+    @ExceptionHandler(SeasonNotUpcomingException.class)
+    public ProblemDetail handleSeasonNotUpcoming(SeasonNotUpcomingException ex) {
+        return problem(HttpStatus.CONFLICT, "SEASON_NOT_UPCOMING", ex.getMessage());
+    }
+
     @ExceptionHandler(GameTypeNotFoundException.class)
     public ProblemDetail handleGameTypeNotFound(GameTypeNotFoundException ex) {
         return problem(HttpStatus.NOT_FOUND, "GAME_TYPE_NOT_FOUND", ex.getMessage());
@@ -238,6 +248,47 @@ public class GlobalExceptionHandler {
         ProblemDetail pd = problem(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Validation failed");
         pd.setProperty("errors", errors);
         return pd;
+    }
+
+    // Spec 048, ADR-0055: the cashprize ledger.
+    @ExceptionHandler(CashprizeNotFoundException.class)
+    public ProblemDetail handleCashprizeNotFound(CashprizeNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, "CASHPRIZE_NOT_FOUND", ex.getMessage());
+    }
+
+    @ExceptionHandler(CashprizeClosedException.class)
+    public ProblemDetail handleCashprizeClosed(CashprizeClosedException ex) {
+        return problem(HttpStatus.CONFLICT, "CASHPRIZE_CLOSED", ex.getMessage());
+    }
+
+    @ExceptionHandler(CashprizeHasDonationsException.class)
+    public ProblemDetail handleCashprizeHasDonations(CashprizeHasDonationsException ex) {
+        return problem(HttpStatus.CONFLICT, "CASHPRIZE_HAS_DONATIONS", ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidCashprizeShareException.class)
+    public ProblemDetail handleInvalidCashprizeShare(InvalidCashprizeShareException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "INVALID_CASHPRIZE_SHARE", ex.getMessage());
+    }
+
+    @ExceptionHandler(SeasonNotActiveException.class)
+    public ProblemDetail handleSeasonNotActive(SeasonNotActiveException ex) {
+        return problem(HttpStatus.CONFLICT, "SEASON_NOT_ACTIVE", ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidDonationLinkException.class)
+    public ProblemDetail handleInvalidDonationLink(InvalidDonationLinkException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "INVALID_DONATION_LINK", ex.getMessage());
+    }
+
+    @ExceptionHandler(DonationNotFoundException.class)
+    public ProblemDetail handleDonationNotFound(DonationNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, "DONATION_NOT_FOUND", ex.getMessage());
+    }
+
+    @ExceptionHandler(PrizeNotFoundException.class)
+    public ProblemDetail handlePrizeNotFound(PrizeNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, "PRIZE_NOT_FOUND", ex.getMessage());
     }
 
     private static ProblemDetail problem(HttpStatus status, String code, String detail) {

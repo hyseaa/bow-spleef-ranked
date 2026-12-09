@@ -116,7 +116,7 @@ class GameTypeStatsIntegrationTest extends AbstractIntegrationTest {
         String classic = gameType("Classic", false);
         UUID alice = UUID.randomUUID();
         UUID bob = UUID.randomUUID();
-        jdbc.update("INSERT INTO ranked_season (name, game_type, active) VALUES (?, ?, TRUE)", ranked, ranked);
+        jdbc.update("INSERT INTO ranked_season (name, game_type, active, starts_at) VALUES (?, ?, TRUE, NOW())", ranked, ranked);
         play(ranked, alice, 1, bob, 0);
         play(classic, alice, 1, bob, 0);
 

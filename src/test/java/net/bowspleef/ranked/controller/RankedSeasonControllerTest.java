@@ -6,6 +6,11 @@ import net.bowspleef.ranked.dto.SeasonExport;
 import net.bowspleef.ranked.dto.SeasonExportResponse;
 import net.bowspleef.ranked.exception.RankedSeasonNotFoundException;
 import net.bowspleef.ranked.model.RatingAlgorithm;
+import net.bowspleef.ranked.model.SeasonStatus;
+import net.bowspleef.ranked.exception.ActiveSeasonAlreadyExistsException;
+import net.bowspleef.ranked.exception.CashprizeHasDonationsException;
+import net.bowspleef.ranked.exception.SeasonNotUpcomingException;
+import net.bowspleef.ranked.exception.UpcomingSeasonAlreadyExistsException;
 import net.bowspleef.ranked.service.RankedSeasonService;
 import net.bowspleef.ranked.service.SeasonExportService;
 import org.junit.jupiter.api.Test;
@@ -24,6 +29,9 @@ import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -41,10 +49,10 @@ class RankedSeasonControllerTest {
 
     private static final RankedSeasonResponse CLASSIC = new RankedSeasonResponse(
             1L, "Season 1", OffsetDateTime.parse("2026-04-14T20:00:00Z"), OffsetDateTime.parse("2026-07-10T20:00:00Z"),
-            "bowspleef_1v1", false, RatingAlgorithm.CLASSIC_ELO);
+            "bowspleef_1v1", false, RatingAlgorithm.CLASSIC_ELO, SeasonStatus.ENDED, null);
     private static final RankedSeasonResponse OPENSKILL = new RankedSeasonResponse(
             2L, "Season 2", OffsetDateTime.parse("2026-07-16T20:00:00Z"), null,
-            "bowspleef_1v1", true, RatingAlgorithm.OPENSKILL);
+            "bowspleef_1v1", true, RatingAlgorithm.OPENSKILL, SeasonStatus.ACTIVE, null);
 
     @Autowired
     private MockMvc mockMvc;
@@ -131,5 +139,89 @@ class RankedSeasonControllerTest {
 
         mockMvc.perform(get("/api/v1/ranked-seasons/9/matches/export"))
                 .andExpect(status().isNotFound());
+    }
+
+    private static final RankedSeasonResponse UPCOMING = new RankedSeasonResponse(
+            3L, "Season 3", null, null, "bowspleef_1v1", false, RatingAlgorithm.OPENSKILL_GAMES,
+            SeasonStatus.UPCOMING, OffsetDateTime.parse("2099-01-15T18:00:00Z"));
+
+    @Test
+    void anUpcomingSeasonIsCreatedWithItsStatusAndPlannedStart_REQ_069_01_REQ_069_04_REQ_069_10() throws Exception {
+        when(rankedSeasonService.createSeason(any(RankedSeasonRequest.class))).thenReturn(UPCOMING);
+
+        mockMvc.perform(post("/api/v1/ranked-seasons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Season 3\",\"gameType\":\"bowspleef_1v1\",\"upcoming\":true,"
+                                + "\"plannedStartsAt\":\"2099-01-15T18:00:00Z\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("UPCOMING"))
+                .andExpect(jsonPath("$.active").value(false))
+                .andExpect(jsonPath("$.startsAt").doesNotExist())
+                .andExpect(jsonPath("$.plannedStartsAt").value("2099-01-15T18:00:00Z"));
+        verify(rankedSeasonService).createSeason(new RankedSeasonRequest("Season 3", "bowspleef_1v1", true,
+                OffsetDateTime.parse("2099-01-15T18:00:00Z")));
+    }
+
+    @Test
+    void aPlannedStartInThePastOrWithoutUpcomingIsRefused_REQ_069_10() throws Exception {
+        mockMvc.perform(post("/api/v1/ranked-seasons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"S\",\"gameType\":\"bowspleef_1v1\",\"upcoming\":true,"
+                                + "\"plannedStartsAt\":\"2020-01-01T00:00:00Z\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(post("/api/v1/ranked-seasons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"S\",\"gameType\":\"bowspleef_1v1\","
+                                + "\"plannedStartsAt\":\"2099-01-01T00:00:00Z\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void aSecondUpcomingSeasonIs409_REQ_069_09() throws Exception {
+        when(rankedSeasonService.createSeason(any(RankedSeasonRequest.class)))
+                .thenThrow(new UpcomingSeasonAlreadyExistsException("bowspleef_1v1"));
+
+        mockMvc.perform(post("/api/v1/ranked-seasons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"S\",\"gameType\":\"bowspleef_1v1\",\"upcoming\":true}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("UPCOMING_SEASON_ALREADY_EXISTS"));
+    }
+
+    @Test
+    void startAnswersTheSeasonOrItsCodes_REQ_069_03() throws Exception {
+        when(rankedSeasonService.startSeason(2L)).thenReturn(OPENSKILL);
+        mockMvc.perform(post("/api/v1/ranked-seasons/2/start"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        when(rankedSeasonService.startSeason(3L)).thenThrow(new ActiveSeasonAlreadyExistsException("bowspleef_1v1"));
+        mockMvc.perform(post("/api/v1/ranked-seasons/3/start"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ACTIVE_SEASON_ALREADY_EXISTS"));
+
+        when(rankedSeasonService.startSeason(1L)).thenThrow(new SeasonNotUpcomingException(1L));
+        mockMvc.perform(post("/api/v1/ranked-seasons/1/start"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEASON_NOT_UPCOMING"));
+    }
+
+    @Test
+    void deleteIs204OrItsCodes_REQ_069_11() throws Exception {
+        mockMvc.perform(delete("/api/v1/ranked-seasons/3"))
+                .andExpect(status().isNoContent());
+        verify(rankedSeasonService).deleteSeason(3L);
+
+        doThrow(new CashprizeHasDonationsException("has donations")).when(rankedSeasonService).deleteSeason(4L);
+        mockMvc.perform(delete("/api/v1/ranked-seasons/4"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CASHPRIZE_HAS_DONATIONS"));
+
+        doThrow(new SeasonNotUpcomingException(1L)).when(rankedSeasonService).deleteSeason(1L);
+        mockMvc.perform(delete("/api/v1/ranked-seasons/1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEASON_NOT_UPCOMING"));
     }
 }

@@ -2,6 +2,9 @@ package net.bowspleef.ranked.service;
 
 import net.bowspleef.ranked.AbstractIntegrationTest;
 import net.bowspleef.ranked.client.MatchWebhookClient;
+import net.bowspleef.ranked.dto.CashprizeResponse;
+import net.bowspleef.ranked.exception.CashprizeHasDonationsException;
+import net.bowspleef.ranked.exception.CashprizeNotFoundException;
 import net.bowspleef.ranked.mapper.CashprizeDonationMapper;
 import net.bowspleef.ranked.mapper.CashprizeMapper;
 import net.bowspleef.ranked.mapper.CashprizePrizeMapper;
@@ -20,6 +23,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +39,8 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
     @MockBean
     private MatchWebhookClient matchWebhookClient;
 
+    @Autowired
+    private CashprizeService cashprizeService;
     @Autowired
     private CashprizeMapper cashprizeMapper;
     @Autowired
@@ -147,5 +153,43 @@ class CashprizeIntegrationTest extends AbstractIntegrationTest {
             assertThat(p.getPaidAt()).isNotNull();
             assertThat(p.getPaidByDiscordId()).isEqualTo(ADMIN);
         });
+    }
+
+    @Test
+    void markedEligibleWithTheDefaultsAndKeptUntilUnmarked_REQ_048_01_REQ_048_09_REQ_048_19() {
+        Long seasonId = startSeason().getId();
+
+        CashprizeResponse created = cashprizeService.setEligible(seasonId, true, ADMIN);
+
+        assertThat(created.eligible()).isTrue();
+        assertThat(created.open()).isTrue();
+        assertThat(created.hostingShareBp()).isEqualTo(1000);
+        assertThat(created.splitBp()).containsExactly(5000, 2500, 1000, 500, 300, 200, 200, 100, 100, 100);
+        assertThat(cashprizeService.getEligible()).extracting(CashprizeResponse::seasonId).contains(seasonId);
+
+        donationMapper.insert(donation(seasonId, 300));
+        cashprizeService.setEligible(seasonId, false, ADMIN);
+        assertThat(cashprizeService.getEligible()).extracting(CashprizeResponse::seasonId).doesNotContain(seasonId);
+        assertThatThrownBy(() -> cashprizeService.getCashprize(seasonId)).isInstanceOf(CashprizeNotFoundException.class);
+
+        // eligible again: the donations were kept
+        assertThat(cashprizeService.setEligible(seasonId, true, ADMIN).totalCents()).isEqualTo(300);
+    }
+
+    @Test
+    void splitAndHostingShareSetOnlyBeforeTheFirstDonation_REQ_048_16() {
+        Long seasonId = startSeason().getId();
+        cashprizeService.setEligible(seasonId, true, ADMIN);
+
+        cashprizeService.setHostingShare(seasonId, 1500, ADMIN);
+        CashprizeResponse split = cashprizeService.setSplit(seasonId, List.of(7000, 3000), ADMIN);
+        assertThat(split.hostingShareBp()).isEqualTo(1500);
+        assertThat(split.splitBp()).containsExactly(7000, 3000);
+
+        donationMapper.insert(donation(seasonId, 100));
+        assertThatThrownBy(() -> cashprizeService.setSplit(seasonId, List.of(10_000), ADMIN))
+                .isInstanceOf(CashprizeHasDonationsException.class);
+        assertThatThrownBy(() -> cashprizeService.setHostingShare(seasonId, 0, ADMIN))
+                .isInstanceOf(CashprizeHasDonationsException.class);
     }
 }

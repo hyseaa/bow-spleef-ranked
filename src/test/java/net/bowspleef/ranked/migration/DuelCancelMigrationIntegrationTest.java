@@ -45,7 +45,7 @@ class DuelCancelMigrationIntegrationTest {
         }
         duelsBefore = rows("SELECT * FROM duel_challenge ORDER BY id");
 
-        flyway(null).migrate();
+        flyway("27").migrate(); // V43 (spec 070) drops duel_challenge: stop at the version under test
     }
 
     @Test

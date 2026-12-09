@@ -50,6 +50,9 @@ class CashprizeServiceTest {
         s.setName("Season 7");
         s.setGameType("bowspleef_1v1");
         s.setActive(active);
+        // a season that is not active has ended (an upcoming one has no start date, spec 069)
+        s.setStartsAt(java.time.OffsetDateTime.parse("2026-07-16T20:00:00Z"));
+        s.setEndsAt(active ? null : java.time.OffsetDateTime.parse("2026-10-16T20:00:00Z"));
         return s;
     }
 

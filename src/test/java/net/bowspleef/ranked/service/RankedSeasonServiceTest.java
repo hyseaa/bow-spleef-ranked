@@ -127,6 +127,9 @@ class RankedSeasonServiceTest {
         season.setGameType("bowspleef_1v1");
         season.setActive(active);
         season.setRatingAlgorithm(algorithm);
+        // a season that is not active has ended (an upcoming one has no start date, spec 069)
+        season.setStartsAt(java.time.OffsetDateTime.parse("2026-07-16T20:00:00Z"));
+        season.setEndsAt(active ? null : java.time.OffsetDateTime.parse("2026-10-16T20:00:00Z"));
         return season;
     }
 }

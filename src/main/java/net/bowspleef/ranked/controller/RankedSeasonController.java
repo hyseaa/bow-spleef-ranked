@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -73,6 +74,28 @@ public class RankedSeasonController {
         RankedSeasonResponse response = rankedSeasonService.deactivateSeason(id);
         log.info("Call to API: POST /api/v1/ranked-seasons/{}/deactivate completed", id);
         return response;
+    }
+
+    @PostMapping("/{id}/start")
+    @Operation(summary = "Start an upcoming ranked season",
+            description = "Spec 069: active from now. `409 SEASON_NOT_UPCOMING` for a season already started, "
+                    + "`409 ACTIVE_SEASON_ALREADY_EXISTS` while its game type has an active season.")
+    public RankedSeasonResponse startSeason(@PathVariable Long id) {
+        log.info("Call to API: POST /api/v1/ranked-seasons/{}/start with parameters: id={}", id, id);
+        RankedSeasonResponse response = rankedSeasonService.startSeason(id);
+        log.info("Call to API: POST /api/v1/ranked-seasons/{}/start completed", id);
+        return response;
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Delete an upcoming ranked season",
+            description = "Spec 069: with its cashprize settings and its deleted donations. `409 SEASON_NOT_UPCOMING` "
+                    + "for a season already started, `409 CASHPRIZE_HAS_DONATIONS` while it has a donation.")
+    public void deleteSeason(@PathVariable Long id) {
+        log.info("Call to API: DELETE /api/v1/ranked-seasons/{} with parameters: id={}", id, id);
+        rankedSeasonService.deleteSeason(id);
+        log.info("Call to API: DELETE /api/v1/ranked-seasons/{} completed", id);
     }
 
     @GetMapping(value = "/{id}/matches/export", produces = MediaType.APPLICATION_JSON_VALUE)

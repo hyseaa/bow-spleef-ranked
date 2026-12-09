@@ -14,6 +14,7 @@ import net.bowspleef.ranked.exception.InvalidCashprizeShareException;
 import net.bowspleef.ranked.exception.InvalidDonationLinkException;
 import net.bowspleef.ranked.exception.PrizeNotFoundException;
 import net.bowspleef.ranked.exception.SeasonNotActiveException;
+import net.bowspleef.ranked.model.SeasonStatus;
 import net.bowspleef.ranked.service.CashprizeService;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
@@ -65,7 +66,7 @@ class CashprizeControllerTest {
 
     private static CashprizeResponse cashprize() {
         return new CashprizeResponse(7L, "Season 7", "bowspleef_1v1", true, true, 1000,
-                List.of(5000, 2500), 1250, 1);
+                List.of(5000, 2500), 1250, 1, SeasonStatus.ACTIVE, null);
     }
 
     @Test
@@ -84,7 +85,7 @@ class CashprizeControllerTest {
     void summaryGivesTheFundingShareAndEachPosition_REQ_048_06_REQ_048_19() throws Exception {
         when(service.getSummary(7L)).thenReturn(new CashprizeSummaryResponse(7L, "Season 7", false,
                 OffsetDateTime.now(), 10_000, 1000, 1000, 9000, 0,
-                List.of(new CashprizePositionResponse(1, 5000, 4500, A, "Alice", null))));
+                List.of(new CashprizePositionResponse(1, 5000, 4500, A, "Alice", null)), SeasonStatus.ENDED, null));
 
         mockMvc.perform(get("/api/v1/cashprizes/7"))
                 .andExpect(status().isOk())

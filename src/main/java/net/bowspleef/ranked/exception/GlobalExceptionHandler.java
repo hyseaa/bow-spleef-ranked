@@ -63,6 +63,16 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, "ACTIVE_SEASON_ALREADY_EXISTS", ex.getMessage());
     }
 
+    @ExceptionHandler(UpcomingSeasonAlreadyExistsException.class)
+    public ProblemDetail handleUpcomingSeasonAlreadyExists(UpcomingSeasonAlreadyExistsException ex) {
+        return problem(HttpStatus.CONFLICT, "UPCOMING_SEASON_ALREADY_EXISTS", ex.getMessage());
+    }
+
+    @ExceptionHandler(SeasonNotUpcomingException.class)
+    public ProblemDetail handleSeasonNotUpcoming(SeasonNotUpcomingException ex) {
+        return problem(HttpStatus.CONFLICT, "SEASON_NOT_UPCOMING", ex.getMessage());
+    }
+
     @ExceptionHandler(GameTypeNotFoundException.class)
     public ProblemDetail handleGameTypeNotFound(GameTypeNotFoundException ex) {
         return problem(HttpStatus.NOT_FOUND, "GAME_TYPE_NOT_FOUND", ex.getMessage());

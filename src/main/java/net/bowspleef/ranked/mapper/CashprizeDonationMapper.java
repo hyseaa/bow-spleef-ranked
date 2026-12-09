@@ -2,6 +2,7 @@ package net.bowspleef.ranked.mapper;
 
 import net.bowspleef.ranked.model.CashprizeDonation;
 import net.bowspleef.ranked.model.CashprizeDonationChange;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -33,6 +34,14 @@ public interface CashprizeDonationMapper {
             + "AND deleted_at IS NULL ORDER BY recorded_at DESC, id DESC LIMIT #{size} OFFSET #{offset}")
     List<CashprizeDonation> findBySeason(@Param("seasonId") Long seasonId, @Param("size") int size,
                                          @Param("offset") int offset);
+
+    /** Spec 069, REQ-069-11: every donation of a season and its history, for the deletion of an upcoming season. */
+    @Delete("DELETE FROM cashprize_donation_change WHERE donation_id IN "
+            + "(SELECT id FROM cashprize_donation WHERE ranked_season_id = #{seasonId})")
+    void deleteChangesBySeason(Long seasonId);
+
+    @Delete("DELETE FROM cashprize_donation WHERE ranked_season_id = #{seasonId}")
+    void deleteAllBySeason(Long seasonId);
 
     @Select("SELECT COUNT(*) FROM cashprize_donation WHERE ranked_season_id = #{seasonId} AND deleted_at IS NULL")
     long countBySeason(Long seasonId);

@@ -1,6 +1,7 @@
 package net.bowspleef.ranked.mapper;
 
 import net.bowspleef.ranked.model.RankedSeason;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -43,6 +44,15 @@ public interface RankedSeasonMapper {
     @Select("SELECT id, name, starts_at, ends_at, game_type, active, elo_dirty, rating_algorithm, planned_starts_at FROM ranked_season " +
             "WHERE game_type = #{gameType} AND starts_at IS NULL AND NOT active AND ends_at IS NULL")
     Optional<RankedSeason> findUpcomingByGameType(String gameType);
+
+    /** Spec 069: an upcoming season made active now; 0 when it is no longer upcoming. */
+    @Update("UPDATE ranked_season SET active = TRUE, starts_at = NOW() " +
+            "WHERE id = #{id} AND starts_at IS NULL AND NOT active AND ends_at IS NULL")
+    int start(Long id);
+
+    /** Spec 069: an upcoming season deleted; 0 when it is no longer upcoming. */
+    @Delete("DELETE FROM ranked_season WHERE id = #{id} AND starts_at IS NULL AND NOT active AND ends_at IS NULL")
+    int deleteUpcoming(Long id);
 
     @Update("UPDATE ranked_season SET active = FALSE, ends_at = NOW() WHERE id = #{id}")
     int deactivate(Long id);

@@ -1,6 +1,7 @@
 package net.bowspleef.ranked.mapper;
 
 import net.bowspleef.ranked.model.Cashprize;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -51,6 +52,10 @@ public interface CashprizeMapper {
 
     @Update("DELETE FROM cashprize_split_share WHERE ranked_season_id = #{seasonId}")
     void deleteSplit(Long seasonId);
+
+    /** Spec 069, REQ-069-11: the cashprize of an upcoming season deleted with it (its split deleted first). */
+    @Delete("DELETE FROM cashprize WHERE ranked_season_id = #{seasonId}")
+    void delete(Long seasonId);
 
     @Insert("INSERT INTO cashprize_split_share (ranked_season_id, position, share_bp) "
             + "VALUES (#{seasonId}, #{position}, #{bp})")

@@ -30,6 +30,7 @@ import net.bowspleef.ranked.model.CashprizeDonation;
 import net.bowspleef.ranked.model.CashprizeDonationChange;
 import net.bowspleef.ranked.model.CashprizePrize;
 import net.bowspleef.ranked.model.RankedSeason;
+import net.bowspleef.ranked.model.SeasonStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -75,7 +76,7 @@ public class CashprizeService {
             if (!eligible) {
                 throw new CashprizeNotFoundException("Season " + seasonId + " has no cashprize");
             }
-            if (!season.isActive()) {
+            if (season.status() == SeasonStatus.ENDED) {
                 throw new SeasonNotActiveException("Season " + seasonId + " has ended: it cannot be made eligible");
             }
             Cashprize cashprize = new Cashprize();
@@ -210,15 +211,18 @@ public class CashprizeService {
             }
         } else {
             List<LeaderboardRow> top = eloMapper.findLeaderboard(seasonId, split.size(), 0);
+            // REQ-069-07: an upcoming season has no player yet; each position shows what it will receive
+            int filled = season.status() == SeasonStatus.UPCOMING ? split.size() : top.size();
             breakdown = CashprizeMath.breakdown(donationMapper.totalBySeason(seasonId), cashprize.getFundingShareBp(),
-                    split, top.size());
+                    split, filled);
             for (int i = 0; i < split.size(); i++) {
                 positions.add(position(i, split, breakdown, i < top.size() ? top.get(i).getUuid() : null, null));
             }
         }
         return new CashprizeSummaryResponse(seasonId, season.getName(), isOpen(cashprize, season),
                 cashprize.getFrozenAt(), breakdown.totalCents(), cashprize.getFundingShareBp(),
-                breakdown.fundingCents(), breakdown.poolCents(), breakdown.prizesCents(), positions);
+                breakdown.fundingCents(), breakdown.poolCents(), breakdown.prizesCents(), positions,
+                season.status(), season.getPlannedStartsAt());
     }
 
     /** REQ-048-13: a frozen prize marked paid, once; the system never sends the money. */
@@ -388,15 +392,39 @@ public class CashprizeService {
         return rankedSeasonMapper.findById(seasonId).orElseThrow(() -> new RankedSeasonNotFoundException(seasonId));
     }
 
-    /** REQ-048-18: donations are recorded only while the season runs and its cashprize is not frozen. */
+    /**
+     * REQ-048-18, REQ-069-06: donations are recorded only while the season has not ended (upcoming or active) and its
+     * cashprize is not frozen.
+     */
     static boolean isOpen(Cashprize cashprize, RankedSeason season) {
-        return cashprize.isEligible() && season.isActive() && cashprize.getFrozenAt() == null;
+        return cashprize.isEligible() && season.status() != SeasonStatus.ENDED && cashprize.getFrozenAt() == null;
+    }
+
+    /**
+     * Spec 069, REQ-069-11: the cashprize of an upcoming season deleted before the season, with its deleted donations
+     * and their history (the maintainer's choice, spec 069 Q7); refused while a donation is not deleted.
+     */
+    @Transactional
+    public void deleteForSeason(Long seasonId) {
+        if (cashprizeMapper.lockBySeasonId(seasonId).isEmpty()) {
+            return;
+        }
+        if (donationMapper.countBySeason(seasonId) > 0) {
+            throw new CashprizeHasDonationsException("Season " + seasonId
+                    + " has donations: delete them before the season");
+        }
+        donationMapper.deleteChangesBySeason(seasonId);
+        donationMapper.deleteAllBySeason(seasonId);
+        cashprizeMapper.deleteSplit(seasonId);
+        cashprizeMapper.delete(seasonId);
+        log.info("Cashprize deleted with its upcoming season: seasonId={}", seasonId);
     }
 
     private CashprizeResponse toResponse(Cashprize cashprize, RankedSeason season) {
         Long seasonId = cashprize.getRankedSeasonId();
         return new CashprizeResponse(seasonId, season.getName(), season.getGameType(), cashprize.isEligible(),
                 isOpen(cashprize, season), cashprize.getFundingShareBp(), cashprizeMapper.findSplit(seasonId),
-                donationMapper.totalBySeason(seasonId), donationMapper.countBySeason(seasonId));
+                donationMapper.totalBySeason(seasonId), donationMapper.countBySeason(seasonId), season.status(),
+                season.getPlannedStartsAt());
     }
 }
